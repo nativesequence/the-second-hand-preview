@@ -277,8 +277,11 @@ class SecondHandExhibition {
       this.filmRecorder.start();
     }
 
-    // Run Hybrid Intelligence Pipeline (Live AI Worker if configured -> Built-in Local Atelier Vision fallback)
-    const interpretation = await interpretSketch(this.activeSketch, mode, this.config.apiBaseUrl);
+    // Run Hybrid Intelligence Pipeline:
+    // Use Local Atelier Vision for the automatic arrival demo (zero neurons spent on page load!),
+    // and live Cloudflare Workers AI (with automatic local fallback) when the visitor commissions a work.
+    const effectiveApiUrl = asArrivalDemo ? '' : this.config.apiBaseUrl;
+    const interpretation = await interpretSketch(this.activeSketch, mode, effectiveApiUrl);
     if (seq !== this.commissionSeq) return;
     this.activeInterpretation = interpretation;
 
@@ -286,9 +289,13 @@ class SecondHandExhibition {
       this.activeSketch,
       interpretation,
       mode,
-      this.config.apiBaseUrl
+      effectiveApiUrl
     );
     if (seq !== this.commissionSeq) return;
+
+    if (!asArrivalDemo && interpretation.source === 'live-ai') {
+      this.ui.showToast('Second Hand studied your drawing via Cloudflare Workers AI.');
+    }
 
     const plan = buildPainterlyStrokePlan(this.activeSketch, target, interpretation, mode);
     if (seq !== this.commissionSeq) return;

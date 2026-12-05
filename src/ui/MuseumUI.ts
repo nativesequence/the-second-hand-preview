@@ -4,6 +4,7 @@ import type {
   CameraPreset,
   CoSignatureChoice,
   ExhibitionTelemetry,
+  InterpretationStance,
   PaceMode,
   PaintingStage,
   SketchStroke,
@@ -51,6 +52,7 @@ export class MuseumUI {
 
   private activeSketchPad: SketchPad | null = null;
   private selectedMode: ArtistMode = 'painter';
+  private selectedStance: InterpretationStance = 'shared';
   private selectedPresetId: string | undefined;
   private activeCamera: CameraPreset = 'studio';
   private activePace: PaceMode = 'studio';
@@ -375,8 +377,26 @@ export class MuseumUI {
       </div>
 
       <div>
-        <label class="field-label" for="sketch-title-input">Optional Title or Whisper</label>
-        <input id="sketch-title-input" class="text-input" type="text" maxlength="64" placeholder="e.g., Storm over the northern ridge…" />
+        <label class="field-label" for="sketch-title-input">Describe What You Drew (Optional)</label>
+        <input id="sketch-title-input" class="text-input" type="text" maxlength="120" placeholder="e.g., A cozy cabin in falling snow at dusk…" />
+      </div>
+
+      <div>
+        <span class="field-label">How Should The Artist Respond?</span>
+        <div class="artist-cards">
+          <button class="artist-card ${this.selectedStance === 'refine' ? 'selected' : ''}" data-stance="refine">
+            <span class="artist-card-name">Refine</span>
+            <span class="artist-card-med">Elevate my lines</span>
+          </button>
+          <button class="artist-card ${this.selectedStance === 'shared' ? 'selected' : ''}" data-stance="shared">
+            <span class="artist-card-name">Interpret</span>
+            <span class="artist-card-med">Shared dialogue</span>
+          </button>
+          <button class="artist-card ${this.selectedStance === 'reimagine' ? 'selected' : ''}" data-stance="reimagine">
+            <span class="artist-card-name">Reimagine</span>
+            <span class="artist-card-med">Artist's own take</span>
+          </button>
+        </div>
       </div>
 
       <div>
@@ -436,10 +456,21 @@ export class MuseumUI {
       });
     });
 
+    panel.querySelectorAll<HTMLButtonElement>('[data-stance]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedStance = btn.dataset.stance as InterpretationStance;
+        panel
+          .querySelectorAll('[data-stance]')
+          .forEach((c) => c.classList.toggle('selected', c === btn));
+      });
+    });
+
     panel.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.selectedMode = btn.dataset.mode as ArtistMode;
-        panel.querySelectorAll('.artist-card').forEach((c) => c.classList.toggle('selected', c === btn));
+        panel
+          .querySelectorAll('[data-mode]')
+          .forEach((c) => c.classList.toggle('selected', c === btn));
       });
     });
 
@@ -450,9 +481,12 @@ export class MuseumUI {
         this.showToast('Draw at least one stroke or pick a curated sketch first.');
         return;
       }
+      const desc = titleInput.value.trim();
       const sketch: VisitorSketch = {
         strokes,
-        title: titleInput.value.trim() || 'Untitled Studio Study',
+        title: desc || 'Untitled Studio Study',
+        description: desc || undefined,
+        stance: this.selectedStance,
         presetId: this.selectedPresetId,
         rasterDataUrl: this.activeSketchPad.toDataUrl(),
       };
@@ -595,7 +629,7 @@ export class MuseumUI {
             </div>
           </div>
           <div>
-            <span class="field-label">Pigments Mixed</span>
+            <span class="field-label">Pigments Mixed · ${tel.source === 'live-ai' ? 'Cloudflare Workers AI' : 'Local Atelier Vision'}</span>
             <div class="swatch-row">
               ${tel.paletteUsed
                 .map(

@@ -169,19 +169,28 @@ export async function interpretSketch(
   mode: ArtistMode,
   apiBaseUrl = ''
 ): Promise<InterpretationResult> {
-  // Tier A: Optional live Cloudflare Worker multimodal VLM endpoint
+  const stance = sketch.stance || 'shared';
+  const description = (sketch.description || sketch.title || '').trim();
+
+  // Tier A: Live Cloudflare Workers AI multimodal VLM endpoint (free 10k Neurons/day tier)
   if (apiBaseUrl && sketch.rasterDataUrl) {
     try {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 16000);
       const res = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/api/interpret`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           imageDataUrl: sketch.rasterDataUrl,
           title: sketch.title,
+          description,
+          stance,
           artistMode: mode,
           strokeCount: sketch.strokes.length,
         }),
       });
+      window.clearTimeout(timer);
       if (res.ok) {
         const data = (await res.json()) as Partial<InterpretationResult>;
         if (data.observationNote && data.subject) {
@@ -189,12 +198,18 @@ export async function interpretSketch(
           return {
             subject: data.subject,
             mood: data.mood || 'Sunlit studio interpretation',
+            imagePrompt: data.imagePrompt,
             lightDirection: data.lightDirection || [-0.72, 0.52, 0.44],
             observationNote: data.observationNote,
-            palette: data.palette && data.palette.length >= 3 ? data.palette : selectPaletteForMode(mode, features),
+            palette:
+              data.palette && data.palette.length >= 3
+                ? data.palette
+                : selectPaletteForMode(mode, features, undefined, description),
             horizonY: data.horizonY ?? features.horizonY,
             focalPoint: data.focalPoint ?? features.centroid,
-            structuralFidelity: data.structuralFidelity ?? 86,
+            structuralFidelity:
+              data.structuralFidelity ?? (stance === 'refine' ? 92 : stance === 'reimagine' ? 68 : 84),
+            stance,
             source: 'live-ai',
           };
         }
@@ -204,36 +219,58 @@ export async function interpretSketch(
     }
   }
 
-  // Tier B: Built-in Local "Atelier Vision" Engine (zero API key required)
+  // Tier B: Built-in Local "Atelier Vision" Engine (zero API key / offline fallback)
   const curated = getCuratedShowcase(sketch.presetId);
   const features = analyzeSketchGeometry(sketch);
 
-  if (curated) {
+  if (curated && (!description || description === curated.title)) {
     const extraMarks = sketch.strokes.filter((s) => s.addedMidSession || s.id.startsWith('user-')).length;
     const noteBase = curated.observationNotes[mode];
+    const stanceSuffix =
+      stance === 'refine'
+        ? ' Held closely to your original outlines.'
+        : stance === 'reimagine'
+        ? ' Took bold atmospheric liberties with light and pigment.'
+        : '';
     const observationNote =
       extraMarks > 0
-        ? `${noteBase} I also wove your ${extraMarks} additional studio mark${extraMarks > 1 ? 's' : ''} directly into the wet pigment architecture.`
-        : noteBase;
+        ? `${noteBase}${stanceSuffix} I also wove your ${extraMarks} additional studio mark${extraMarks > 1 ? 's' : ''} directly into the wet pigment architecture.`
+        : `${noteBase}${stanceSuffix}`;
     return {
       subject: curated.subject,
       mood: curated.mood,
       lightDirection: mode === 'calligrapher' ? [-0.45, 0.65, 0.6] : [-0.74, 0.52, 0.42],
       observationNote,
-      palette: selectPaletteForMode(mode, features, curated.palette),
+      palette: selectPaletteForMode(mode, features, curated.palette, description),
       horizonY: curated.horizonY,
       focalPoint: curated.focalPoint,
-      structuralFidelity: Math.min(96, 86 + Math.min(8, sketch.strokes.length)),
+      structuralFidelity:
+        stance === 'refine'
+          ? 94
+          : stance === 'reimagine'
+          ? 70
+          : Math.min(96, 86 + Math.min(8, sketch.strokes.length)),
+      stance,
       source: 'local',
     };
   }
 
-  // Genuine custom drawing geometry analysis
-  const palette = selectPaletteForMode(mode, features);
-  const { subject, mood, observationNote } = buildCustomObservation(sketch, features, mode);
-  const fidelity = Math.round(
-    Math.max(76, Math.min(95, 80 + features.closedRegions.length * 2.5 + (features.hasExplicitHorizon ? 5 : 0) + Math.min(6, features.strokeCount * 0.8)))
+  // Genuine custom drawing + description semantic analysis
+  const palette = selectPaletteForMode(mode, features, undefined, description);
+  const { subject, mood, observationNote } = buildCustomObservation(
+    sketch,
+    features,
+    mode,
+    description,
+    stance
   );
+  const baseFidelity =
+    80 +
+    features.closedRegions.length * 2.5 +
+    (features.hasExplicitHorizon ? 5 : 0) +
+    Math.min(6, features.strokeCount * 0.8);
+  const stanceAdjust = stance === 'refine' ? 6 : stance === 'reimagine' ? -14 : 0;
+  const fidelity = Math.round(Math.max(62, Math.min(96, baseFidelity + stanceAdjust)));
 
   return {
     subject,
@@ -244,6 +281,7 @@ export async function interpretSketch(
     horizonY: features.horizonY,
     focalPoint: features.centroid,
     structuralFidelity: fidelity,
+    stance,
     source: 'local',
   };
 }
@@ -251,7 +289,8 @@ export async function interpretSketch(
 function selectPaletteForMode(
   mode: ArtistMode,
   features: SketchGeometryFeatures,
-  preferred?: PaletteSwatch[]
+  preferred?: PaletteSwatch[],
+  description = ''
 ): PaletteSwatch[] {
   if (mode === 'calligrapher') {
     return [
@@ -271,21 +310,39 @@ function selectPaletteForMode(
   }
   if (preferred) return preferred;
 
-  // Painter custom palette adapted to sketch geometry
+  const d = description.toLowerCase();
+  if (/night|moon|star|space|galaxy|cosmic|midnight/.test(d)) {
+    return [
+      { ...STUDIO_PIGMENTS.ultramarine, pigmentId: 'ultramarine' },
+      { ...STUDIO_PIGMENTS.ivoryBlack, pigmentId: 'ivoryBlack' },
+      { ...STUDIO_PIGMENTS.yellowOchre, pigmentId: 'yellowOchre' },
+      { ...STUDIO_PIGMENTS.titaniumWhite, pigmentId: 'titaniumWhite' },
+      { ...STUDIO_PIGMENTS.viridian, pigmentId: 'viridian' },
+    ];
+  }
+  if (/sunset|dusk|fire|volcano|autumn|ember|red|desert/.test(d)) {
+    return [
+      { ...STUDIO_PIGMENTS.cadmiumRed, pigmentId: 'cadmiumRed' },
+      { ...STUDIO_PIGMENTS.yellowOchre, pigmentId: 'yellowOchre' },
+      { ...STUDIO_PIGMENTS.burntUmber, pigmentId: 'burntUmber' },
+      { ...STUDIO_PIGMENTS.ultramarine, pigmentId: 'ultramarine' },
+      { ...STUDIO_PIGMENTS.titaniumWhite, pigmentId: 'titaniumWhite' },
+    ];
+  }
+  if (/forest|tree|jungle|meadow|garden|dragon|emerald|green|ocean|sea/.test(d)) {
+    return [
+      { ...STUDIO_PIGMENTS.viridian, pigmentId: 'viridian' },
+      { ...STUDIO_PIGMENTS.ultramarine, pigmentId: 'ultramarine' },
+      { ...STUDIO_PIGMENTS.yellowOchre, pigmentId: 'yellowOchre' },
+      { ...STUDIO_PIGMENTS.burntUmber, pigmentId: 'burntUmber' },
+      { ...STUDIO_PIGMENTS.titaniumWhite, pigmentId: 'titaniumWhite' },
+    ];
+  }
   if (features.upperOrb) {
     return [
       { ...STUDIO_PIGMENTS.yellowOchre, pigmentId: 'yellowOchre' },
       { ...STUDIO_PIGMENTS.ultramarine, pigmentId: 'ultramarine' },
       { ...STUDIO_PIGMENTS.cadmiumRed, pigmentId: 'cadmiumRed' },
-      { ...STUDIO_PIGMENTS.viridian, pigmentId: 'viridian' },
-      { ...STUDIO_PIGMENTS.titaniumWhite, pigmentId: 'titaniumWhite' },
-    ];
-  }
-  if (features.verticalStructures >= 2) {
-    return [
-      { ...STUDIO_PIGMENTS.ultramarine, pigmentId: 'ultramarine' },
-      { ...STUDIO_PIGMENTS.yellowOchre, pigmentId: 'yellowOchre' },
-      { ...STUDIO_PIGMENTS.burntUmber, pigmentId: 'burntUmber' },
       { ...STUDIO_PIGMENTS.viridian, pigmentId: 'viridian' },
       { ...STUDIO_PIGMENTS.titaniumWhite, pigmentId: 'titaniumWhite' },
     ];
@@ -302,9 +359,11 @@ function selectPaletteForMode(
 function buildCustomObservation(
   sketch: VisitorSketch,
   f: SketchGeometryFeatures,
-  mode: ArtistMode
+  mode: ArtistMode,
+  description: string,
+  stance: 'refine' | 'shared' | 'reimagine'
 ): { subject: string; mood: string; observationNote: string } {
-  const titleHint = sketch.title?.trim();
+  const titleHint = description || sketch.title?.trim();
   const posWord =
     f.centroid[0] < 0.42 ? 'western' : f.centroid[0] > 0.58 ? 'eastern' : 'central';
   const regionDesc =
@@ -315,7 +374,7 @@ function buildCustomObservation(
       : 'expressive open contours';
   const horizonDesc = f.hasExplicitHorizon
     ? `grounded by your horizontal line near ${Math.round(f.horizonY * 100)}% depth`
-    : 'floating in an atmospheric studio plane';
+    : 'poised in an atmospheric studio plane';
   const orbDesc = f.upperOrb ? ' illuminated by the celestial orb you placed above' : '';
   const vertDesc =
     f.verticalStructures >= 2
@@ -325,26 +384,37 @@ function buildCustomObservation(
       : '';
 
   const subject = titleHint
-    ? `"${titleHint}" — ${regionDesc}${vertDesc}`
+    ? titleHint
     : `Custom study of ${regionDesc}${vertDesc} in the ${posWord} field`;
+
+  const stancePhrase =
+    stance === 'refine'
+      ? 'staying closely faithful to every contour you drew'
+      : stance === 'reimagine'
+      ? 'taking bold interpretive liberties with light, atmosphere, and color temperature'
+      : 'preserving your spatial scaffold while modeling volumetric light around every contour';
+
+  const descLead = description
+    ? `Guided by your note (“${description}”), I read your ${f.strokeCount} strokes as ${regionDesc}${vertDesc} ${horizonDesc}${orbDesc}.`
+    : `I read your ${f.strokeCount} strokes as ${regionDesc}${vertDesc} ${horizonDesc}${orbDesc}.`;
 
   if (mode === 'calligrapher') {
     return {
       subject,
       mood: 'Contemplative Xuan rice paper negative space and decisive sumi ink cadence',
-      observationNote: `Your ${f.strokeCount} marks establish ${regionDesc} ${horizonDesc}${orbDesc}. I distilled your gesture into poised sumi washes and deliberate dry-brush accents while letting the open paper breathe.`,
+      observationNote: `${descLead} I distilled your gesture into poised sumi washes and deliberate dry-brush accents, ${stancePhrase}.`,
     };
   }
   if (mode === 'machine') {
     return {
       subject,
       mood: 'Precision architectural drafting with Prussian cobalt washes and silverpoint sightlines',
-      observationNote: `Parsed ${f.strokeCount} vector paths (symmetry ${Math.round(f.symmetryScore * 100)}%, focal anchor ${f.centroid[0].toFixed(2)}, ${f.centroid[1].toFixed(2)}), resolving ${regionDesc} ${horizonDesc}${orbDesc}.`,
+      observationNote: `${descLead} Resolved structural symmetry (${Math.round(f.symmetryScore * 100)}%) and focal balance (${f.centroid[0].toFixed(2)}, ${f.centroid[1].toFixed(2)}), ${stancePhrase}.`,
     };
   }
   return {
     subject,
-    mood: 'Sunlit atelier chiaroscuro with warm ochre raking light and cool ultramarine shadow',
-    observationNote: `I read your ${f.strokeCount} strokes as ${regionDesc}${vertDesc} ${horizonDesc}${orbDesc}. I preserved your exact spatial scaffold in charcoal before modeling volumetric light and sculptural impasto around every contour.`,
+    mood: 'Sunlit atelier chiaroscuro with rich oil impasto',
+    observationNote: `${descLead} I began in vine charcoal before building pigment layers, ${stancePhrase}.`,
   };
 }

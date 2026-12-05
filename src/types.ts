@@ -1,5 +1,7 @@
 export type ArtistMode = 'painter' | 'calligrapher' | 'machine';
 
+export type InterpretationStance = 'refine' | 'shared' | 'reimagine';
+
 export type RenderTier = 'webgpu' | 'webgl' | 'poster';
 
 export type PaceMode = 'contemplative' | 'studio' | 'accelerated';
@@ -48,6 +50,8 @@ export interface SketchStroke {
 export interface VisitorSketch {
   strokes: SketchStroke[];
   title: string;
+  description?: string;
+  stance?: InterpretationStance;
   presetId?: string;
   rasterDataUrl?: string;
 }
@@ -92,12 +96,14 @@ export interface PaletteSwatch {
 export interface InterpretationResult {
   subject: string;
   mood: string;
+  imagePrompt?: string;
   lightDirection: [number, number, number];
   observationNote: string;
   palette: PaletteSwatch[];
   horizonY: number; // 0..1 top-to-bottom
   focalPoint: [number, number]; // 0..1
   structuralFidelity: number; // percentage 0..100
+  stance: InterpretationStance;
   source: 'local' | 'live-ai';
 }
 

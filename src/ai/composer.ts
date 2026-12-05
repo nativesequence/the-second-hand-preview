@@ -21,19 +21,29 @@ export async function composeTargetPainting(
   mode: ArtistMode,
   apiBaseUrl = ''
 ): Promise<ComposedTarget> {
-  // Tier A: Optional live image-generation endpoint via Cloudflare Worker
+  const stance = sketch.stance || interpretation.stance || 'shared';
+  const description = (sketch.description || sketch.title || '').trim();
+
+  // Tier A: Live Cloudflare Workers AI FLUX.2 sketch-conditioned painting composer
   if (apiBaseUrl && sketch.rasterDataUrl) {
     try {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 28000);
       const res = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/api/compose`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           imageDataUrl: sketch.rasterDataUrl,
           subject: interpretation.subject,
           mood: interpretation.mood,
+          description,
+          imagePrompt: interpretation.imagePrompt,
+          stance,
           artistMode: mode,
         }),
       });
+      window.clearTimeout(timer);
       if (res.ok) {
         const payload = (await res.json()) as { imageDataUrl?: string };
         if (payload.imageDataUrl) {
@@ -46,7 +56,7 @@ export async function composeTargetPainting(
     }
   }
 
-  // Tier B: Built-in Local Atelier Vision Composer (zero API key required)
+  // Tier B: Built-in Local Atelier Vision Composer (zero API key / instant fallback)
   const canvas = document.createElement('canvas');
   canvas.width = TARGET_W;
   canvas.height = TARGET_H;
@@ -60,9 +70,8 @@ export async function composeTargetPainting(
   const maskMap = computeSketchMask(sketch, TARGET_W, TARGET_H);
 
   const curated = getCuratedShowcase(sketch.presetId);
-  if (curated) {
+  if (curated && (!description || description === curated.title)) {
     curated.renderTarget(ctx, TARGET_W, TARGET_H, mode, depthMap, saliencyMap);
-    // Also honor any extra visitor marks added atop a curated sketch
     const extraStrokes = sketch.strokes.filter(
       (s) => s.addedMidSession || s.id.startsWith('user-')
     );
@@ -148,19 +157,50 @@ function renderCustomAtelierComposition(
 ): void {
   const features = analyzeSketchGeometry(sketch);
   const hy = Math.max(0.32, Math.min(0.84, interpretation.horizonY));
+  const desc = (sketch.description || sketch.title || '').toLowerCase();
+  const stance = sketch.stance || interpretation.stance || 'shared';
 
-  // 1. Atmospheric sky / studio wall backdrop aligned to detected horizon
+  const isNight = /night|moon|star|space|galaxy|midnight|cosmic/.test(desc);
+  const isSunset = /sunset|dusk|twilight|dawn|sunrise|fire|volcano|autumn|desert/.test(desc);
+  const isSnow = /snow|winter|ice|arctic|frost|glacier/.test(desc);
+  const isStorm = /storm|rain|thunder|tempest|lightning/.test(desc);
+  const isOcean = /ocean|sea|wave|boat|ship|island|lighthouse|beach|whale/.test(desc);
+
+  // 1. Atmospheric sky / studio wall backdrop aligned to detected horizon & semantic description
   const sky = ctx.createLinearGradient(0, 0, w * 0.35, h * hy);
   if (mode === 'calligrapher') {
-    sky.addColorStop(0, '#ded8ca');
+    sky.addColorStop(0, isNight || isStorm ? '#9d9d9a' : '#ded8ca');
     sky.addColorStop(0.55, '#ede7d9');
     sky.addColorStop(1, '#f5efe0');
   } else if (mode === 'machine') {
-    sky.addColorStop(0, '#c6d1de');
+    sky.addColorStop(0, isNight ? '#7a90b0' : '#c6d1de');
     sky.addColorStop(0.55, '#e2e4e4');
     sky.addColorStop(1, '#f0ede4');
+  } else if (isNight) {
+    sky.addColorStop(0, '#0f1930');
+    sky.addColorStop(0.45, '#1e325c');
+    sky.addColorStop(0.82, '#3d5178');
+    sky.addColorStop(1, '#7c8ca6');
+  } else if (isSunset) {
+    sky.addColorStop(0, '#2c2952');
+    sky.addColorStop(0.38, '#8a434a');
+    sky.addColorStop(0.74, '#d97e48');
+    sky.addColorStop(1, '#f4cb80');
+  } else if (isSnow) {
+    sky.addColorStop(0, '#4f6d8c');
+    sky.addColorStop(0.5, '#9cb3c7');
+    sky.addColorStop(1, '#e8eef2');
+  } else if (isStorm) {
+    sky.addColorStop(0, '#1e2736');
+    sky.addColorStop(0.45, '#414f61');
+    sky.addColorStop(0.8, '#8c8a82');
+    sky.addColorStop(1, '#d6ba82');
+  } else if (stance === 'refine') {
+    // Calm studio linen backdrop that keeps focus squarely on the visitor's own forms
+    sky.addColorStop(0, '#788ea6');
+    sky.addColorStop(0.55, '#c4c9c8');
+    sky.addColorStop(1, '#ece3d0');
   } else {
-    // Rich sunlit north-atelier landscape / warm sky gradient
     sky.addColorStop(0, '#27426f');
     sky.addColorStop(0.38, '#5a7899');
     sky.addColorStop(0.76, '#cfa97a');
@@ -169,16 +209,24 @@ function renderCustomAtelierComposition(
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, w, h);
 
-  // Soft sunlit atmospheric clouds / studio plaster falloff
-  const sunX = features.upperOrb ? features.upperOrb.cx * w : w * 0.22;
+  // Soft sunlit atmospheric glow / moonlight / reimagined drama
+  const sunX = features.upperOrb ? features.upperOrb.cx * w : w * (stance === 'reimagine' ? 0.72 : 0.22);
   const sunY = features.upperOrb ? features.upperOrb.cy * h : h * 0.24;
-  const sunGlow = ctx.createRadialGradient(sunX, sunY, w * 0.02, sunX, sunY, w * 0.55);
+  const sunGlow = ctx.createRadialGradient(sunX, sunY, w * 0.02, sunX, sunY, w * (stance === 'reimagine' ? 0.68 : 0.52));
   if (mode === 'calligrapher') {
     sunGlow.addColorStop(0, 'rgba(252, 248, 238, 0.92)');
     sunGlow.addColorStop(1, 'rgba(230, 224, 210, 0)');
   } else if (mode === 'machine') {
     sunGlow.addColorStop(0, 'rgba(248, 246, 238, 0.85)');
     sunGlow.addColorStop(1, 'rgba(180, 198, 220, 0)');
+  } else if (isNight) {
+    sunGlow.addColorStop(0, 'rgba(240, 244, 255, 0.92)');
+    sunGlow.addColorStop(0.38, 'rgba(155, 185, 230, 0.36)');
+    sunGlow.addColorStop(1, 'rgba(20, 32, 60, 0)');
+  } else if (isSunset) {
+    sunGlow.addColorStop(0, 'rgba(255, 238, 178, 0.96)');
+    sunGlow.addColorStop(0.45, 'rgba(232, 126, 72, 0.48)');
+    sunGlow.addColorStop(1, 'rgba(54, 34, 64, 0)');
   } else {
     sunGlow.addColorStop(0, 'rgba(255, 242, 200, 0.92)');
     sunGlow.addColorStop(0.42, 'rgba(232, 184, 108, 0.45)');
@@ -187,12 +235,24 @@ function renderCustomAtelierComposition(
   ctx.fillStyle = sunGlow;
   ctx.fillRect(0, 0, w, h * (hy + 0.15));
 
+  // Reimagine stance: expressive swirling atmospheric cloud ribbons
+  if (stance === 'reimagine' && mode === 'painter') {
+    ctx.fillStyle = isNight ? 'rgba(188, 208, 240, 0.22)' : 'rgba(242, 200, 134, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.52, h * 0.22, w * 0.44, h * 0.08, -0.22, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   // Distant atmospheric hills / studio backdrop plane
   ctx.fillStyle =
     mode === 'calligrapher'
       ? 'rgba(145, 146, 142, 0.26)'
       : mode === 'machine'
       ? 'rgba(84, 106, 138, 0.22)'
+      : isSnow
+      ? 'rgba(165, 186, 204, 0.55)'
+      : isNight
+      ? 'rgba(24, 36, 58, 0.65)'
       : 'rgba(86, 98, 114, 0.48)';
   ctx.beginPath();
   ctx.moveTo(0, h * (hy + 0.02));
@@ -203,7 +263,7 @@ function renderCustomAtelierComposition(
   ctx.closePath();
   ctx.fill();
 
-  // 2. Ground / tabletop plane below detected horizon
+  // 2. Ground / water / snow plane below detected horizon
   const ground = ctx.createLinearGradient(w * 0.15, h * hy, w * 0.85, h);
   if (mode === 'calligrapher') {
     ground.addColorStop(0, '#c8c3b8');
@@ -213,6 +273,18 @@ function renderCustomAtelierComposition(
     ground.addColorStop(0, '#d8d5cc');
     ground.addColorStop(0.55, '#9fa8b6');
     ground.addColorStop(1, '#4c5f7d');
+  } else if (isOcean) {
+    ground.addColorStop(0, '#3e6288');
+    ground.addColorStop(0.45, '#244268');
+    ground.addColorStop(1, '#122238');
+  } else if (isSnow) {
+    ground.addColorStop(0, '#edf1f5');
+    ground.addColorStop(0.5, '#c4d2e0');
+    ground.addColorStop(1, '#798da3');
+  } else if (isNight) {
+    ground.addColorStop(0, '#2a3748');
+    ground.addColorStop(0.5, '#1d2633');
+    ground.addColorStop(1, '#11161e');
   } else {
     ground.addColorStop(0, '#8d7d52');
     ground.addColorStop(0.4, '#565d3f');

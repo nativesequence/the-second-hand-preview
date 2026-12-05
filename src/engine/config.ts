@@ -40,8 +40,14 @@ export function detectAppConfig(): AppConfig {
   const paintWidth = isSoftware ? 512 : isMobile ? 768 : 1024;
   const paintHeight = isSoftware ? 640 : isMobile ? 960 : 1280;
 
-  const apiBaseUrl =
-    (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_API_BASE_URL || '';
+  const forceLocal = params.get('local') === '1' || params.get('local') === 'true';
+  const envApi =
+    (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_API_BASE_URL;
+  const apiBaseUrl = forceLocal
+    ? ''
+    : envApi !== undefined
+    ? envApi
+    : 'https://the-second-hand-api.christiangregory.workers.dev';
 
   return {
     requestedTier,

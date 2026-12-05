@@ -1,7 +1,15 @@
 name = "the-second-hand-api"
 main = "index.ts"
-compatibility_date = "2026-01-01"
+compatibility_date = "2026-12-04"
+
+[ai]
+binding = "AI"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
 
 [vars]
-ALLOWED_ORIGIN = "*"
-# Configure secrets via `wrangler secret put GEMINI_API_KEY` and/or `OPENAI_API_KEY`
+ALLOWED_ORIGINS = "https://nativesequence.github.io,http://127.0.0.1:4173,http://localhost:4173,http://localhost:5173"

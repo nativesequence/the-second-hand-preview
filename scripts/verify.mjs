@@ -136,7 +136,7 @@ async function run() {
     const page = await desktopCtx.newPage();
     attachLoggers(page, 'desktop');
 
-    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${url}/?local=1`, { waitUntil: 'domcontentloaded' });
     await waitForAppReady(page);
     await snap(page, '01_arrival_desktop.png');
 
