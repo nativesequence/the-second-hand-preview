@@ -956,52 +956,60 @@ export function planInterventionStrokes(
   const out: PlannedStroke[] = [];
   let id = startId;
 
-  const accentColors: Record<
-    ArtistMode,
-    { shadow: [number, number, number]; mid: [number, number, number]; lit: [number, number, number]; pid: PigmentId }
-  > = {
-    painter: {
-      shadow: [0.24, 0.18, 0.16],
-      mid: [0.76, 0.38, 0.23],
-      lit: [0.95, 0.84, 0.56],
-      pid: 'cadmiumRed',
-    },
-    calligrapher: {
-      shadow: [0.12, 0.13, 0.14],
-      mid: [0.26, 0.27, 0.28],
-      lit: [0.72, 0.22, 0.16],
-      pid: 'ivoryBlack',
-    },
-    machine: {
-      shadow: [0.16, 0.26, 0.48],
-      mid: [0.25, 0.42, 0.72],
-      lit: [0.88, 0.76, 0.48],
-      pid: 'ultramarine',
-    },
-  };
-  const pal = accentColors[mode];
-
   for (const s of newStrokes) {
     if (s.points.length < 2) continue;
     const basePts = simplifyPolyline(s.points, 14);
     if (basePts.length < 2) continue;
 
+    if (mode === 'calligrapher') {
+      // Load the bamboo at touchdown, then lift to a dry tip along the visitor's gesture.
+      const points = basePts.map((p, i) => ({
+        ...p,
+        pressure: p.pressure * (1 - 0.88 * i / (basePts.length - 1)),
+      }));
+      out.push({
+        id: id++, stage: 4, tool: 'bamboo', points,
+        color: [0.12, 0.13, 0.14], width: 0.023, opacity: 0.86,
+        impasto: 0.05, wetness: 0.82, bristleRoughness: 0.66, capillaryBleed: 0.68,
+        pigmentId: 'ivoryBlack', pigmentCluster: 2, speed: 1.05,
+        pauseBefore: 0.25, dipBefore: true, isIntervention: true,
+      });
+      continue;
+    }
+
+    if (mode === 'machine') {
+      // Rule short chords through the gesture. Sampling interior anchors preserves closed outlines.
+      const segments = Math.min(5, basePts.length - 1);
+      const points = Array.from({ length: segments + 1 }, (_, i) => ({
+        ...basePts[Math.round(i * (basePts.length - 1) / segments)],
+        pressure: 0.64,
+      }));
+      out.push({
+        id: id++, stage: 4, tool: 'silverpoint', points,
+        color: [0.14, 0.25, 0.43], width: 0.008, opacity: 0.88,
+        impasto: 0.04, wetness: 0.24, bristleRoughness: 0.28, capillaryBleed: 0,
+        pigmentId: 'ultramarine', pigmentCluster: 2, speed: 2.1,
+        dipBefore: true, isIntervention: true,
+      });
+      continue;
+    }
+
     out.push({
       id: id++,
       stage: 3,
-      tool: mode === 'calligrapher' ? 'bamboo' : mode === 'machine' ? 'silverpoint' : 'filbert',
+      tool: 'filbert',
       points: basePts.map((p) => ({
         u: Math.min(0.97, p.u + 0.008),
         v: Math.max(0.03, p.v - 0.008),
         pressure: p.pressure * 0.85,
       })),
-      color: pal.shadow,
-      width: mode === 'calligrapher' ? 0.018 : 0.022,
+      color: [0.24, 0.18, 0.16],
+      width: 0.022,
       opacity: 0.65,
-      impasto: mode === 'painter' ? 0.25 : 0.10,
+      impasto: 0.25,
       wetness: 0.90,
       bristleRoughness: 0.45,
-      capillaryBleed: mode === 'calligrapher' ? 0.65 : 0.0,
+      capillaryBleed: 0.0,
       pigmentId: 'burntUmber',
       pigmentCluster: 2,
       speed: 1.2,
@@ -1012,16 +1020,16 @@ export function planInterventionStrokes(
     out.push({
       id: id++,
       stage: 4,
-      tool: mode === 'calligrapher' ? 'bamboo' : mode === 'machine' ? 'silverpoint' : 'sable',
+      tool: 'sable',
       points: basePts,
-      color: pal.mid,
-      width: mode === 'calligrapher' ? 0.014 : 0.016,
+      color: [0.76, 0.38, 0.23],
+      width: 0.016,
       opacity: 0.86,
-      impasto: mode === 'painter' ? 0.42 : 0.12,
+      impasto: 0.42,
       wetness: 0.92,
       bristleRoughness: 0.42,
-      capillaryBleed: mode === 'calligrapher' ? 0.42 : 0.0,
-      pigmentId: pal.pid,
+      capillaryBleed: 0.0,
+      pigmentId: 'cadmiumRed',
       pigmentCluster: 4,
       speed: 1.25,
       dipBefore: true,
@@ -1031,16 +1039,16 @@ export function planInterventionStrokes(
     out.push({
       id: id++,
       stage: 5,
-      tool: mode === 'calligrapher' ? 'bamboo' : mode === 'machine' ? 'silverpoint' : 'sable',
+      tool: 'sable',
       points: basePts.map((p) => ({
         u: Math.max(0.03, p.u - 0.004),
         v: Math.min(0.97, p.v + 0.004),
         pressure: p.pressure * 0.9,
       })),
-      color: pal.lit,
-      width: mode === 'painter' ? 0.009 : 0.008,
+      color: [0.95, 0.84, 0.56],
+      width: 0.009,
       opacity: 0.92,
-      impasto: mode === 'painter' ? 0.72 : 0.16,
+      impasto: 0.72,
       wetness: 0.98,
       bristleRoughness: 0.35,
       capillaryBleed: 0.0,
