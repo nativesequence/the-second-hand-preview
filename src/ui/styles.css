@@ -329,29 +329,44 @@ body,
    ========================================================================== */
 .drawer-panel {
   position: fixed;
-  top: 20px;
-  left: 24px;
-  bottom: 20px;
-  width: 392px;
-  max-width: calc(100vw - 32px);
-  background: rgba(244, 241, 234, 0.96);
+  top: 16px;
+  left: 20px;
+  bottom: 16px;
+  width: 452px;
+  max-width: calc(100vw - 24px);
+  background: rgba(244, 241, 234, 0.97);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--ink-line);
   border-radius: var(--radius);
   box-shadow: 0 20px 56px rgba(20, 19, 17, 0.18);
-  padding: 18px 20px;
+  padding: 16px 18px 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   z-index: 30;
 }
 
 .drawer-panel.right-drawer {
   left: auto;
-  right: 24px;
-  width: 386px;
+  right: 20px;
+  width: 392px;
+  padding-bottom: 18px;
+}
+
+.drawer-footer {
+  position: sticky;
+  bottom: 0;
+  margin: 4px -18px 0;
+  padding: 12px 18px calc(14px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(to top, rgba(244, 241, 234, 0.99) 78%, rgba(244, 241, 234, 0));
+  border-top: 1px solid var(--ink-faint);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 5;
 }
 
 .drawer-header {
@@ -361,6 +376,7 @@ body,
   gap: 12px;
   border-bottom: 1px solid var(--ink-faint);
   padding-bottom: 10px;
+  flex-shrink: 0;
 }
 
 .drawer-title {
@@ -382,7 +398,8 @@ body,
   position: relative;
   width: 100%;
   aspect-ratio: 4 / 5;
-  max-height: 350px;
+  max-height: 490px;
+  flex-shrink: 0;
   margin: 0 auto;
   background: #fbf8f1;
   border: 1px solid var(--ink-line);
@@ -425,6 +442,7 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .field-label {
@@ -830,17 +848,23 @@ body,
 
   .drawer-panel,
   .drawer-panel.right-drawer {
-    top: auto;
-    left: 10px;
-    right: 10px;
-    bottom: 10px;
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
     width: auto;
     max-width: none;
-    max-height: 82vh;
-    padding: 14px 14px;
+    max-height: none;
+    padding: 12px 12px 0;
+  }
+
+  .drawer-footer {
+    margin: 4px -12px 0;
+    padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
   }
 
   .sketch-canvas-frame {
-    max-height: 260px;
+    width: 100%;
+    max-height: 60dvh;
   }
 }

@@ -359,65 +359,72 @@ export class MuseumUI {
           <button class="btn btn-mono" data-action="undo">Undo</button>
           <button class="btn btn-mono" data-action="clear">Clear</button>
         </div>
-        <span style="font-family:var(--mono);font-size:10px;color:var(--ink-muted);" id="stroke-counter">0 strokes</span>
+        <div class="dock-group">
+          <span style="font-family:var(--mono);font-size:10px;color:var(--ink-muted);" id="stroke-counter">0 strokes</span>
+          <button class="btn btn-mono" data-action="scroll-options">Options ↓</button>
+        </div>
       </div>
 
-      <div>
-        <span class="field-label">Or Start From a Curated Commission</span>
-        <div class="preset-grid">
-          ${CURATED_SHOWCASES.map(
-            (s) => `
-            <button class="preset-btn" data-preset="${s.id}">
-              <span class="preset-btn-title">${s.shortTitle}</span>
-              <span class="preset-btn-sub">${s.id === 'castle' ? 'Tempest Hill' : s.id === 'pears' ? 'Still Life' : s.id === 'lighthouse' ? 'Coastal Dusk' : 'Sky Vessel'}</span>
+      <div id="sketch-options-section" style="display:flex;flex-direction:column;gap:12px;">
+        <div>
+          <label class="field-label" for="sketch-title-input">Describe What You Drew (Optional)</label>
+          <input id="sketch-title-input" class="text-input" type="text" maxlength="120" placeholder="e.g., A cozy cabin in falling snow at dusk…" />
+        </div>
+
+        <div>
+          <span class="field-label">How Should The Artist Respond?</span>
+          <div class="artist-cards">
+            <button class="artist-card ${this.selectedStance === 'refine' ? 'selected' : ''}" data-stance="refine">
+              <span class="artist-card-name">Refine</span>
+              <span class="artist-card-med">Elevate my lines</span>
             </button>
-          `
-          ).join('')}
-        </div>
-      </div>
-
-      <div>
-        <label class="field-label" for="sketch-title-input">Describe What You Drew (Optional)</label>
-        <input id="sketch-title-input" class="text-input" type="text" maxlength="120" placeholder="e.g., A cozy cabin in falling snow at dusk…" />
-      </div>
-
-      <div>
-        <span class="field-label">How Should The Artist Respond?</span>
-        <div class="artist-cards">
-          <button class="artist-card ${this.selectedStance === 'refine' ? 'selected' : ''}" data-stance="refine">
-            <span class="artist-card-name">Refine</span>
-            <span class="artist-card-med">Elevate my lines</span>
-          </button>
-          <button class="artist-card ${this.selectedStance === 'shared' ? 'selected' : ''}" data-stance="shared">
-            <span class="artist-card-name">Interpret</span>
-            <span class="artist-card-med">Shared dialogue</span>
-          </button>
-          <button class="artist-card ${this.selectedStance === 'reimagine' ? 'selected' : ''}" data-stance="reimagine">
-            <span class="artist-card-name">Reimagine</span>
-            <span class="artist-card-med">Artist's own take</span>
-          </button>
-        </div>
-      </div>
-
-      <div>
-        <span class="field-label">Choose The Second Hand</span>
-        <div class="artist-cards">
-          ${(['painter', 'calligrapher', 'machine'] as ArtistMode[])
-            .map(
-              (m) => `
-            <button class="artist-card ${this.selectedMode === m ? 'selected' : ''}" data-mode="${m}">
-              <span class="artist-card-name">${ARTIST_META[m].name.replace('The ', '')}</span>
-              <span class="artist-card-med">${m === 'painter' ? 'Oil Impasto' : m === 'calligrapher' ? 'Sumi Ink' : 'Draftsman'}</span>
+            <button class="artist-card ${this.selectedStance === 'shared' ? 'selected' : ''}" data-stance="shared">
+              <span class="artist-card-name">Interpret</span>
+              <span class="artist-card-med">Shared dialogue</span>
             </button>
-          `
-            )
-            .join('')}
+            <button class="artist-card ${this.selectedStance === 'reimagine' ? 'selected' : ''}" data-stance="reimagine">
+              <span class="artist-card-name">Reimagine</span>
+              <span class="artist-card-med">Artist's own take</span>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <span class="field-label">Choose The Second Hand</span>
+          <div class="artist-cards">
+            ${(['painter', 'calligrapher', 'machine'] as ArtistMode[])
+              .map(
+                (m) => `
+              <button class="artist-card ${this.selectedMode === m ? 'selected' : ''}" data-mode="${m}">
+                <span class="artist-card-name">${ARTIST_META[m].name.replace('The ', '')}</span>
+                <span class="artist-card-med">${m === 'painter' ? 'Oil Impasto' : m === 'calligrapher' ? 'Sumi Ink' : 'Draftsman'}</span>
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div>
+          <span class="field-label">Or Start From a Curated Commission</span>
+          <div class="preset-grid">
+            ${CURATED_SHOWCASES.map(
+              (s) => `
+              <button class="preset-btn" data-preset="${s.id}">
+                <span class="preset-btn-title">${s.shortTitle}</span>
+                <span class="preset-btn-sub">${s.id === 'castle' ? 'Tempest Hill' : s.id === 'pears' ? 'Still Life' : s.id === 'lighthouse' ? 'Coastal Dusk' : 'Sky Vessel'}</span>
+              </button>
+            `
+            ).join('')}
+          </div>
         </div>
       </div>
 
-      <button class="btn btn-primary" style="padding:11px 16px;font-size:13px;" data-action="commission">
-        Begin Live Painting
-      </button>
+      <div class="drawer-footer">
+        <button class="btn btn-primary" style="padding:12px 16px;font-size:13.5px;width:100%;" data-action="commission">
+          Begin Live Painting
+        </button>
+      </div>
     `;
 
     this.drawerSlotEl.appendChild(panel);
@@ -426,6 +433,7 @@ export class MuseumUI {
     const hint = panel.querySelector('#sketch-hint') as HTMLElement;
     const counter = panel.querySelector('#stroke-counter') as HTMLElement;
     const titleInput = panel.querySelector('#sketch-title-input') as HTMLInputElement;
+    const optionsEl = panel.querySelector('#sketch-options-section') as HTMLElement;
 
     this.activeSketchPad = new SketchPad({
       canvas,
@@ -436,6 +444,9 @@ export class MuseumUI {
     });
 
     panel.querySelector('[data-action="close"]')?.addEventListener('click', () => this.closeDrawer());
+    panel.querySelector('[data-action="scroll-options"]')?.addEventListener('click', () => {
+      optionsEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
     panel.querySelector('[data-action="undo"]')?.addEventListener('click', () => this.activeSketchPad?.undo());
     panel.querySelector('[data-action="clear"]')?.addEventListener('click', () => {
       this.selectedPresetId = undefined;
@@ -518,9 +529,11 @@ export class MuseumUI {
         <canvas id="intervention-sketch-canvas"></canvas>
       </div>
 
-      <div class="sketch-tools-row">
-        <button class="btn btn-mono" data-action="undo">Undo Mark</button>
-        <button class="btn btn-ochre" data-action="send-mark">Pin Updated Sketch</button>
+      <div class="drawer-footer">
+        <div class="sketch-tools-row">
+          <button class="btn btn-mono" data-action="undo">Undo Mark</button>
+          <button class="btn btn-ochre" style="flex:1;" data-action="send-mark">Pin Updated Sketch</button>
+        </div>
       </div>
     `;
 
