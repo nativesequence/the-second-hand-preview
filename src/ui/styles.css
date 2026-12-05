@@ -165,6 +165,10 @@ body,
 /* ==========================================================================
    BUTTONS & PILLS (Architectural Museum Restraint)
    ========================================================================== */
+.btn[hidden] {
+  display: none;
+}
+
 .btn {
   appearance: none;
   border: 1px solid var(--ink-line);

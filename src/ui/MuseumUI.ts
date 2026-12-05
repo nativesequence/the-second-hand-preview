@@ -12,6 +12,7 @@ import type {
 } from '../types';
 import { ARTIST_META } from '../types';
 import { CURATED_SHOWCASES } from '../ai/curatedShowcases';
+import { triggerFileDownload } from '../engine/ExportManager';
 import { SketchPad } from './SketchPad';
 
 export interface UIHandlers {
@@ -29,6 +30,7 @@ export interface UIHandlers {
     choice: CoSignatureChoice,
     visitorSigStrokes: Array<Array<[number, number]>>
   ) => void;
+  getPaintingPng: () => string;
   onExportDiptych: () => void;
   onDownloadFilm: () => void;
   onReplayFilm: () => void;
@@ -116,6 +118,25 @@ export class MuseumUI {
       this.modalSlotEl,
       this.toastEl
     );
+  }
+
+  private async shareArtwork(png: string, title: string): Promise<void> {
+    const filename = (title.trim() || 'Second Hand artwork') + '.png';
+    try {
+      if (navigator.share && navigator.canShare) {
+        const bytes = Uint8Array.from(atob(png.split(',')[1]), char => char.charCodeAt(0));
+        const file = new File([bytes], filename, { type: 'image/png' });
+        const payload = { files: [file] };
+        if (navigator.canShare(payload)) {
+          await navigator.share(payload);
+          return;
+        }
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+    }
+    triggerFileDownload(png, filename);
+    this.showToast('Attach the downloaded PNG to your message or social post.', 5000);
   }
 
   public showToast(msg: string, ms = 2600): void {
@@ -437,6 +458,7 @@ export class MuseumUI {
           <span class="scroll-callout-text" id="scroll-callout-text">Scroll down to describe your drawing &amp; choose style</span>
           <span class="scroll-callout-arrow" aria-hidden="true">↓</span>
         </button>
+        <button type="button" class="btn" hidden data-action="share-original">Share original</button>
         <button class="btn btn-primary" style="padding:12px 16px;font-size:13.5px;width:100%;" data-action="commission">
           Begin Live Painting
         </button>
@@ -508,8 +530,18 @@ export class MuseumUI {
 
     const commissionButton = panel.querySelector<HTMLButtonElement>('[data-action="commission"]')!;
     const artistOptions = panel.querySelector<HTMLElement>('[data-artist-options]')!;
+    const shareOriginal = panel.querySelector<HTMLButtonElement>('[data-action="share-original"]')!;
+    shareOriginal.addEventListener('click', () => {
+      const pad = this.activeSketchPad;
+      if (!pad?.getAllStrokes().length) {
+        this.showToast('Draw at least one stroke or pick a curated sketch first.');
+        return;
+      }
+      void this.shareArtwork(pad.toDataUrl(), titleInput.value || 'Second Hand original');
+    });
     const syncResponse = () => {
       const original = this.selectedStance === 'original';
+      shareOriginal.hidden = !original;
       artistOptions.hidden = original;
       commissionButton.textContent = original ? 'Download original PNG' : 'Begin Live Painting';
       panel.querySelectorAll<HTMLButtonElement>('[data-stance]').forEach((card) => {
@@ -656,7 +688,10 @@ export class MuseumUI {
         <button class="btn btn-mono" data-action="close">View Canvas</button>
       </div>
 
-      <button type="button" class="btn btn-primary" data-action="new-sketch">New painting</button>
+      <div class="dock-group">
+        <button type="button" class="btn btn-primary" data-action="new-sketch">New painting</button>
+        <button type="button" class="btn" data-action="share-painting">Share painting</button>
+      </div>
 
       <div class="section-block" style="border-top:none;padding-top:0;">
         <p class="exhibition-question">“When another intelligence brings your imagination to life, whose art is it?”</p>
@@ -760,6 +795,9 @@ export class MuseumUI {
     const sigCanvas = panel.querySelector('#visitor-sig-canvas') as HTMLCanvasElement;
     this.setupSignatureCanvas(sigCanvas);
 
+    panel.querySelector('[data-action="share-painting"]')?.addEventListener('click', () => {
+      void this.shareArtwork(this.handlers.getPaintingPng(), this.currentSketch?.title || 'Second Hand painting');
+    });
     panel.querySelector('[data-action="new-sketch"]')?.addEventListener('click', () => this.openSketchDrawer());
     panel.querySelector('[data-action="close"]')?.addEventListener('click', () => this.closeDrawer());
 

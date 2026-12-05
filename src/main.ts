@@ -182,6 +182,8 @@ class SecondHandExhibition {
         onApplyCoSignature: (choice, visitorSigStrokes) => {
           this.applyCoSignature(choice, visitorSigStrokes);
         },
+        getPaintingPng: () => this.worldVersions.get(this.activeMode)?.paintingDataUrl
+          ?? this.paintEngine.exportLitCanvasDataUrl(640, 800),
         onExportDiptych: () => {
           void this.exportExhibitionPlate();
         },
