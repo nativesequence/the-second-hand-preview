@@ -60,6 +60,7 @@ export interface StrokeControlPoint {
   u: number; // 0..1 left to right on canvas
   v: number; // 0..1 bottom to top (WebGL UV)
   pressure: number; // 0..1
+  color?: [number, number, number]; // optional local sRGB target along stroke
 }
 
 export interface PlannedStroke {

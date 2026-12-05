@@ -167,7 +167,7 @@ async function handleInterpret(
 Return ONLY valid JSON with these exact keys:
 - "subject": concise poetic subject description (string)
 - "mood": lighting and atmosphere summary (string)
-- "observationNote": honest 1-2 sentence museum artist note describing specifically what you saw in their drawing and how you chose to interpret it (string)
+- "observationNote": honest 1-2 sentence museum artist note written in intimate FIRST PERSON ("I saw...", "I imagined...") describing specifically what you saw in their drawing and how you painted it (string)
 - "imagePrompt": rich visual painting description for an image model to paint this scene in ${artistMode} style, no text or watermarks (string)
 - "horizonY": number between 0.30 and 0.80 representing approximate horizon depth from top
 - "structuralFidelity": integer between ${stance === 'refine' ? '88 and 96' : stance === 'reimagine' ? '62 and 78' : '78 and 90'}`;

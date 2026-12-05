@@ -59,7 +59,6 @@ function sampleTargetColor(
   v: number
 ): [number, number, number] {
   const x = Math.max(0, Math.min(target.width - 1, Math.round(u * (target.width - 1))));
-  // WebGL v=1 is top (y=0), v=0 is bottom (y=height-1)
   const y = Math.max(0, Math.min(target.height - 1, Math.round((1 - v) * (target.height - 1))));
   const i = (y * target.width + x) * 4;
   return [target.rgba[i] / 255, target.rgba[i + 1] / 255, target.rgba[i + 2] / 255];
@@ -78,8 +77,81 @@ function sampleFieldValue(
 }
 
 /**
- * Computes a 2D Structure Tensor & Edge Tangent Flow (ETF) orientation field on a downsampled grid.
- * Brushstrokes follow these tangents so paint flows naturally along contours, clouds, hills, and silhouettes.
+ * Lightweight 96x120 residual canvas estimator (Hertzmann coarse-to-fine painterly rendering).
+ * Tracks where the painting still differs from the target so fine brushes target real detail!
+ */
+class ResidualCanvasTracker {
+  public readonly w = 96;
+  public readonly h = 120;
+  public readonly targetRgb: Float32Array;
+  public readonly currentRgb: Float32Array;
+
+  constructor(target: ComposedTarget, groundRgb: [number, number, number]) {
+    this.targetRgb = new Float32Array(this.w * this.h * 3);
+    this.currentRgb = new Float32Array(this.w * this.h * 3);
+
+    for (let y = 0; y < this.h; y++) {
+      const sy = Math.min(target.height - 1, Math.floor(((y + 0.5) / this.h) * target.height));
+      for (let x = 0; x < this.w; x++) {
+        const sx = Math.min(target.width - 1, Math.floor(((x + 0.5) / this.w) * target.width));
+        const ti = (sy * target.width + sx) * 4;
+        const oi = (y * this.w + x) * 3;
+        this.targetRgb[oi + 0] = target.rgba[ti + 0] / 255;
+        this.targetRgb[oi + 1] = target.rgba[ti + 1] / 255;
+        this.targetRgb[oi + 2] = target.rgba[ti + 2] / 255;
+
+        this.currentRgb[oi + 0] = groundRgb[0];
+        this.currentRgb[oi + 1] = groundRgb[1];
+        this.currentRgb[oi + 2] = groundRgb[2];
+      }
+    }
+  }
+
+  public pixelError(x: number, y: number): number {
+    const i = (y * this.w + x) * 3;
+    const dr = this.targetRgb[i + 0] - this.currentRgb[i + 0];
+    const dg = this.targetRgb[i + 1] - this.currentRgb[i + 1];
+    const db = this.targetRgb[i + 2] - this.currentRgb[i + 2];
+    return Math.sqrt(dr * dr * 0.30 + dg * dg * 0.59 + db * db * 0.11);
+  }
+
+  public splatStroke(stroke: PlannedStroke): void {
+    const rPx = Math.max(1.2, stroke.width * this.w * 0.95);
+    const rCeil = Math.ceil(rPx);
+    const alpha = Math.min(0.92, stroke.opacity * 0.85);
+    const pts = stroke.points;
+
+    for (let p = 0; p < pts.length; p++) {
+      const pt = pts[p];
+      const col = pt.color || stroke.color;
+      const cx = pt.u * (this.w - 1);
+      const cy = (1 - pt.v) * (this.h - 1);
+      const x0 = Math.max(0, Math.floor(cx - rCeil));
+      const x1 = Math.min(this.w - 1, Math.ceil(cx + rCeil));
+      const y0 = Math.max(0, Math.floor(cy - rCeil));
+      const y1 = Math.min(this.h - 1, Math.ceil(cy + rCeil));
+      const r2 = rPx * rPx;
+
+      for (let y = y0; y <= y1; y++) {
+        const dy = y - cy;
+        for (let x = x0; x <= x1; x++) {
+          const dx = x - cx;
+          const d2 = dx * dx + dy * dy;
+          if (d2 > r2) continue;
+          const falloff = 1 - Math.sqrt(d2) / Math.max(rPx, 0.5);
+          const a = alpha * (0.45 + 0.55 * falloff);
+          const i = (y * this.w + x) * 3;
+          this.currentRgb[i + 0] = this.currentRgb[i + 0] * (1 - a) + col[0] * a;
+          this.currentRgb[i + 1] = this.currentRgb[i + 1] * (1 - a) + col[1] * a;
+          this.currentRgb[i + 2] = this.currentRgb[i + 2] * (1 - a) + col[2] * a;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Computes a 2D Structure Tensor & Edge Tangent Flow (ETF) orientation field.
  */
 function computeStructureTensorETF(target: ComposedTarget): OrientationField {
   const fw = 96;
@@ -101,7 +173,6 @@ function computeStructureTensorETF(target: ComposedTarget): OrientationField {
   const jyy = new Float32Array(fw * fh);
   const gradMag = new Float32Array(fw * fh);
 
-  // Sobel gradients -> raw structure tensor
   for (let y = 1; y < fh - 1; y++) {
     for (let x = 1; x < fw - 1; x++) {
       const tl = lum[(y - 1) * fw + (x - 1)];
@@ -113,9 +184,8 @@ function computeStructureTensorETF(target: ComposedTarget): OrientationField {
       const b = lum[(y + 1) * fw + x];
       const br = lum[(y + 1) * fw + (x + 1)];
 
-      const gx = (tr + 2 * r + br) - (tl + 2 * l + bl);
-      // Invert gy so tangent aligns with WebGL bottom-up UV space
-      const gy = -((bl + 2 * b + br) - (tl + 2 * t + tr));
+      const gx = tr + 2 * r + br - (tl + 2 * l + bl);
+      const gy = -(bl + 2 * b + br - (tl + 2 * t + tr));
       const idx = y * fw + x;
       jxx[idx] = gx * gx;
       jxy[idx] = gx * gy;
@@ -124,7 +194,6 @@ function computeStructureTensorETF(target: ComposedTarget): OrientationField {
     }
   }
 
-  // Smooth the structure tensor (2 separable box passes) for coherent ETF flow
   const smooth = (src: Float32Array): Float32Array => {
     const tmp = new Float32Array(fw * fh);
     const dst = new Float32Array(fw * fh);
@@ -176,7 +245,6 @@ function computeStructureTensorETF(target: ComposedTarget): OrientationField {
     const l1 = 0.5 * (trace + disc);
     const l2 = 0.5 * (trace - disc);
 
-    // Minor eigenvector is the Edge Tangent (perpendicular to gradient!)
     let vx = -b;
     let vy = a - l2;
     const len = Math.hypot(vx, vy);
@@ -184,11 +252,9 @@ function computeStructureTensorETF(target: ComposedTarget): OrientationField {
       vx /= len;
       vy /= len;
     } else {
-      // Flat region -> gentle classical painterly diagonal/horizontal flow
       vx = 0.94;
       vy = 0.34;
     }
-    // Keep tangent consistently oriented left-to-right when mostly horizontal
     if (vx < -0.15) {
       vx = -vx;
       vy = -vy;
@@ -223,8 +289,8 @@ function traceETFStreamline(
   seedColor: [number, number, number],
   basePressure = 0.8
 ): StrokeControlPoint[] {
-  const traceDir = (sign: number): Array<[number, number]> => {
-    const pts: Array<[number, number]> = [];
+  const traceDir = (sign: number): Array<{ u: number; v: number; col: [number, number, number] }> => {
+    const pts: Array<{ u: number; v: number; col: [number, number, number] }> = [];
     let u = startU;
     let v = startV;
     let prevDx = 0;
@@ -240,16 +306,16 @@ function traceETFStreamline(
       prevDx = dx;
       prevDy = dy;
       const nu = u + dx * stepLen;
-      const nv = v + dy * stepLen * 0.8; // compensate 4:5 aspect
-      if (nu < 0.025 || nu > 0.975 || nv < 0.025 || nv > 0.975) break;
+      const nv = v + dy * stepLen * 0.8;
+      if (nu < 0.015 || nu > 0.985 || nv < 0.015 || nv > 0.985) break;
       const col = sampleTargetColor(target, nu, nv);
       const cd = Math.hypot(
         col[0] - seedColor[0],
         col[1] - seedColor[1],
         col[2] - seedColor[2]
       );
-      if (cd > colorTolerance && s > 1) break;
-      pts.push([nu, nv]);
+      if (cd > colorTolerance) break;
+      pts.push({ u: nu, v: nv, col });
       u = nu;
       v = nv;
     }
@@ -258,16 +324,31 @@ function traceETFStreamline(
 
   const back = traceDir(-1).reverse();
   const fwd = traceDir(1);
-  const combined: Array<[number, number]> = [...back, [startU, startV], ...fwd];
+  const combined = [...back, { u: startU, v: startV, col: seedColor }, ...fwd];
 
-  return combined.map(([u, v], idx) => {
+  // Ensure every stroke has at least a tiny expressive dab length so small details always register cleanly
+  if (combined.length === 1) {
+    const [dx, dy] = sampleTangent(etf, startU, startV);
+    const du = dx * stepLen * 0.45;
+    const dv = dy * stepLen * 0.45 * 0.8;
+    const u0 = Math.max(0.015, Math.min(0.985, startU - du));
+    const v0 = Math.max(0.015, Math.min(0.985, startV - dv));
+    const u1 = Math.max(0.015, Math.min(0.985, startU + du));
+    const v1 = Math.max(0.015, Math.min(0.985, startV + dv));
+    return [
+      { u: u0, v: v0, pressure: basePressure * 0.72, color: seedColor },
+      { u: u1, v: v1, pressure: basePressure * 0.84, color: seedColor },
+    ];
+  }
+
+  return combined.map((p, idx) => {
     const t = combined.length > 1 ? idx / (combined.length - 1) : 0.5;
-    // Taper entry and exit pressure like a real hand lifting smoothly off linen
     const env = Math.sin(t * Math.PI);
     return {
-      u,
-      v,
-      pressure: Math.max(0.28, basePressure * (0.45 + 0.55 * env)),
+      u: p.u,
+      v: p.v,
+      pressure: Math.max(0.35, basePressure * (0.52 + 0.48 * env)),
+      color: p.col,
     };
   });
 }
@@ -280,7 +361,10 @@ function createRng(seedVal: number): () => number {
   };
 }
 
-function simplifyPolyline(pts: Array<{ x: number; y: number; pressure?: number }>, maxPoints = 14): StrokeControlPoint[] {
+function simplifyPolyline(
+  pts: Array<{ x: number; y: number; pressure?: number }>,
+  maxPoints = 14
+): StrokeControlPoint[] {
   if (pts.length <= 2) {
     return pts.map((p) => ({
       u: Math.max(0.03, Math.min(0.97, p.x)),
@@ -311,7 +395,8 @@ function simplifyPolyline(pts: Array<{ x: number; y: number; pressure?: number }
 }
 
 /**
- * Generates the complete 5-stage semantic painterly brushstroke plan for a commission.
+ * Generates a coarse-to-fine error-driven 5-stage semantic painterly brushstroke plan.
+ * Preserves sharp silhouettes, facial/architectural details, and luminous museum brushwork!
  */
 export function buildPainterlyStrokePlan(
   sketch: VisitorSketch,
@@ -320,6 +405,14 @@ export function buildPainterlyStrokePlan(
   mode: ArtistMode
 ): PlannedStroke[] {
   const etf = computeStructureTensorETF(target);
+  const groundRgb: [number, number, number] =
+    mode === 'calligrapher'
+      ? [0.955, 0.933, 0.875]
+      : mode === 'machine'
+      ? [0.945, 0.937, 0.910]
+      : [0.937, 0.910, 0.859];
+  const tracker = new ResidualCanvasTracker(target, groundRgb);
+
   const rng = createRng(
     sketch.strokes.length * 997 +
       mode.charCodeAt(0) * 131 +
@@ -329,19 +422,17 @@ export function buildPainterlyStrokePlan(
   let nextId = 1;
 
   // =========================================================================
-  // STAGE 1: Gesture & Sightlines (Directly translating the visitor's drawing!)
+  // STAGE 1: Gesture & Sightlines (Directly echoing the visitor's drawing!)
   // =========================================================================
   const stage1Tool: ToolKind =
     mode === 'painter' ? 'charcoal' : mode === 'calligrapher' ? 'bamboo' : 'silverpoint';
 
-  // For The Machine: add crisp drafting construction frame, horizon axis & proportional bounding ticks FIRST
   if (mode === 'machine') {
     const hyV = 1 - interpretation.horizonY;
     const fx = interpretation.focalPoint[0];
     const fyV = 1 - interpretation.focalPoint[1];
     const sightColor: [number, number, number] = [0.22, 0.30, 0.44];
 
-    // Horizon datum line
     strokes.push({
       id: nextId++,
       stage: 1,
@@ -352,18 +443,17 @@ export function buildPainterlyStrokePlan(
         { u: 0.95, v: hyV, pressure: 0.52 },
       ],
       color: sightColor,
-      width: 0.0055,
-      opacity: 0.45,
+      width: 0.005,
+      opacity: 0.42,
       impasto: 0.04,
       wetness: 0.2,
       bristleRoughness: 0.3,
       capillaryBleed: 0,
       pigmentId: 'ivoryBlack',
       pigmentCluster: 5,
-      speed: 1.45,
+      speed: 1.8,
     });
 
-    // Vertical focal sightline
     strokes.push({
       id: nextId++,
       stage: 1,
@@ -374,48 +464,18 @@ export function buildPainterlyStrokePlan(
         { u: fx, v: 0.92, pressure: 0.5 },
       ],
       color: sightColor,
-      width: 0.0048,
-      opacity: 0.38,
+      width: 0.0045,
+      opacity: 0.36,
       impasto: 0.04,
       wetness: 0.2,
       bristleRoughness: 0.3,
       capillaryBleed: 0,
       pigmentId: 'ivoryBlack',
       pigmentCluster: 5,
-      speed: 1.5,
+      speed: 1.8,
     });
-
-    // Corner registration ticks
-    const ticks: Array<[[number, number], [number, number]]> = [
-      [[0.07, 0.91], [0.13, 0.91]],
-      [[0.07, 0.91], [0.07, 0.85]],
-      [[0.93, 0.09], [0.87, 0.09]],
-      [[0.93, 0.09], [0.93, 0.15]],
-    ];
-    for (const [a, b] of ticks) {
-      strokes.push({
-        id: nextId++,
-        stage: 1,
-        tool: 'silverpoint',
-        points: [
-          { u: a[0], v: a[1], pressure: 0.6 },
-          { u: b[0], v: b[1], pressure: 0.55 },
-        ],
-        color: [0.18, 0.26, 0.42],
-        width: 0.005,
-        opacity: 0.55,
-        impasto: 0.04,
-        wetness: 0.2,
-        bristleRoughness: 0.25,
-        capillaryBleed: 0,
-        pigmentId: 'ultramarine',
-        pigmentCluster: 0,
-        speed: 1.65,
-      });
-    }
   }
 
-  // Trace the visitor's actual vector strokes onto the studio canvas
   for (const vs of sketch.strokes) {
     if (vs.points.length < 2) continue;
     const simplified = simplifyPolyline(vs.points, mode === 'calligrapher' ? 10 : 14);
@@ -423,10 +483,10 @@ export function buildPainterlyStrokePlan(
 
     const col: [number, number, number] =
       mode === 'painter'
-        ? [0.22, 0.19, 0.16] // Warm vine charcoal
+        ? [0.22, 0.19, 0.16]
         : mode === 'calligrapher'
-        ? [0.42, 0.42, 0.41] // Pale diluted guiding sumi wash
-        : [0.22, 0.26, 0.34]; // Crisp silverpoint graphite
+        ? [0.42, 0.42, 0.41]
+        : [0.22, 0.26, 0.34];
 
     strokes.push({
       id: nextId++,
@@ -434,322 +494,225 @@ export function buildPainterlyStrokePlan(
       tool: stage1Tool,
       points: simplified,
       color: col,
-      width: mode === 'calligrapher' ? 0.014 : mode === 'machine' ? 0.0065 : 0.011,
-      opacity: mode === 'calligrapher' ? 0.42 : mode === 'machine' ? 0.62 : 0.56,
-      impasto: 0.05,
+      width: mode === 'calligrapher' ? 0.013 : mode === 'machine' ? 0.006 : 0.010,
+      opacity: mode === 'calligrapher' ? 0.42 : mode === 'machine' ? 0.58 : 0.52,
+      impasto: 0.04,
       wetness: mode === 'calligrapher' ? 0.78 : 0.12,
-      bristleRoughness: 0.65,
-      capillaryBleed: mode === 'calligrapher' ? 0.55 : 0.0,
+      bristleRoughness: 0.62,
+      capillaryBleed: mode === 'calligrapher' ? 0.5 : 0.0,
       pigmentId: 'ivoryBlack',
       pigmentCluster: 5,
-      speed: mode === 'calligrapher' ? 0.85 : 1.15,
-      pauseBefore: mode === 'calligrapher' ? 0.35 : 0.05,
+      speed: mode === 'calligrapher' ? 0.95 : 1.35,
+      pauseBefore: mode === 'calligrapher' ? 0.25 : 0.04,
     });
   }
 
-  // =========================================================================
-  // STAGE 2: Atmospheric Underpainting (Broad translucent washes)
-  // =========================================================================
-  const stage2Strokes: PlannedStroke[] = [];
-  if (mode === 'calligrapher') {
-    // Calligrapher: only 10–14 wide, watery ink-mist atmospheric washes — preserve luminous open Xuan paper!
-    const rows = 5;
-    const cols = 4;
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const u = (c + 0.5 + (rng() - 0.5) * 0.35) / cols;
-        const v = 1 - (r + 0.5 + (rng() - 0.5) * 0.3) / rows;
-        const col = sampleTargetColor(target, u, v);
-        const lum = 0.299 * col[0] + 0.587 * col[1] + 0.114 * col[2];
-        // Leave very bright sky areas as untouched Xuan rice paper negative space!
-        if (lum > 0.84) continue;
+  // Helper: runs a Hertzmann residual-error-driven painterly pass at a chosen brush scale!
+  const runErrorDrivenPass = (opts: {
+    stage: 2 | 3 | 4 | 5;
+    cellSize: number;
+    errorThreshold: number;
+    maxStrokes: number;
+    radiusMin: number;
+    radiusMax: number;
+    stepLen: number;
+    maxSteps: number;
+    colorTolerance: number;
+    tool: ToolKind;
+    opacity: number;
+    impasto: number;
+    wetness: number;
+    bristleRoughness: number;
+    capillaryBleed: number;
+    speed: number;
+    skipBrightPaper?: number;
+    onlyHighlightsOrDarks?: boolean;
+    coverEntireCanvas?: boolean;
+  }): PlannedStroke[] => {
+    const candidates: Array<{ err: number; u: number; v: number; depth: number }> = [];
+    const { w, h } = tracker;
 
-        const pts = traceETFStreamline(target, etf, u, v, 0.048, 5, 0.28, col, 0.72);
-        if (pts.length < 2) continue;
-        stage2Strokes.push({
-          id: nextId++,
-          stage: 2,
-          tool: 'bamboo',
-          points: pts,
-          color: col,
-          width: 0.068 + rng() * 0.024,
-          opacity: 0.32 + (1 - lum) * 0.25,
-          impasto: 0.06,
-          wetness: 0.92,
-          bristleRoughness: 0.45,
-          capillaryBleed: 0.92,
-          pigmentId: 'ivoryBlack',
-          pigmentCluster: 5,
-          speed: 0.72,
-          pauseBefore: 0.22,
-        });
+    for (let gy = 0; gy < h; gy += opts.cellSize) {
+      for (let gx = 0; gx < w; gx += opts.cellSize) {
+        const yEnd = Math.min(h, gy + opts.cellSize);
+        const xEnd = Math.min(w, gx + opts.cellSize);
+
+        if (opts.coverEntireCanvas) {
+          // Full-canvas oil underpainting block-in: guarantee every cell (including light skies) receives paint!
+          const cx = gx + (xEnd - gx) * (0.34 + rng() * 0.32);
+          const cy = gy + (yEnd - gy) * (0.34 + rng() * 0.32);
+          const u = Math.max(0.02, Math.min(0.98, cx / w));
+          const v = Math.max(0.02, Math.min(0.98, 1 - cy / h));
+          const depth = sampleFieldValue(target.depthMap, target.width, target.height, u, v);
+          candidates.push({ err: 1.0, u, v, depth });
+          continue;
+        }
+
+        let bestErr = -1;
+        let bestX = gx;
+        let bestY = gy;
+        let sumErr = 0;
+        let count = 0;
+
+        for (let y = gy; y < yEnd; y++) {
+          for (let x = gx; x < xEnd; x++) {
+            const e = tracker.pixelError(x, y);
+            sumErr += e;
+            count++;
+            if (e > bestErr) {
+              bestErr = e;
+              bestX = x;
+              bestY = y;
+            }
+          }
+        }
+        const meanErr = sumErr / Math.max(1, count);
+        if (meanErr < opts.errorThreshold && bestErr < opts.errorThreshold * 1.45) continue;
+
+        const u = (bestX + 0.5) / w;
+        const v = 1 - (bestY + 0.5) / h;
+
+        if (opts.skipBrightPaper !== undefined) {
+          const col = sampleTargetColor(target, u, v);
+          const lum = 0.299 * col[0] + 0.587 * col[1] + 0.114 * col[2];
+          if (lum > opts.skipBrightPaper) continue;
+        }
+        if (opts.onlyHighlightsOrDarks) {
+          const col = sampleTargetColor(target, u, v);
+          const lum = 0.299 * col[0] + 0.587 * col[1] + 0.114 * col[2];
+          const grad = sampleFieldValue(etf.gradMag, etf.width, etf.height, u, v);
+          // Restrict impasto accents to true high-contrast highlights/edges, never flat sky pills
+          if (grad < 0.045 && bestErr < 0.16) continue;
+          if (lum > 0.24 && lum < 0.72 && bestErr < 0.15) continue;
+        }
+
+        const depth = sampleFieldValue(target.depthMap, target.width, target.height, u, v);
+        candidates.push({ err: bestErr + meanErr * 0.5, u, v, depth });
       }
     }
-  } else {
-    // Painter & Machine: sweeping atmospheric sky + ground wash passes
-    const rows = mode === 'painter' ? 5 : 5;
-    const cols = mode === 'painter' ? 5 : 4;
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const u = Math.max(0.05, Math.min(0.95, (c + 0.5 + (rng() - 0.5) * 0.38) / cols));
-        const v = Math.max(0.05, Math.min(0.95, 1 - (r + 0.5 + (rng() - 0.5) * 0.35) / rows));
-        const col = sampleTargetColor(target, u, v);
-        const lum = 0.299 * col[0] + 0.587 * col[1] + 0.114 * col[2];
-        // Machine leaves crisp bright cotton rag partially untouched
-        if (mode === 'machine' && lum > 0.89 && rng() > 0.4) continue;
 
-        const pts = traceETFStreamline(target, etf, u, v, 0.045, 5, 0.34, col, 0.78);
-        if (pts.length < 2) continue;
-        const pid = nearestPigment(col);
-        stage2Strokes.push({
-          id: nextId++,
-          stage: 2,
-          tool: mode === 'machine' ? 'silverpoint' : 'filbert',
-          points: pts,
-          color: col,
-          width: mode === 'painter' ? 0.072 + rng() * 0.022 : 0.062 + rng() * 0.018,
-          opacity: mode === 'painter' ? 0.54 : 0.36,
-          impasto: mode === 'painter' ? 0.34 : 0.08,
-          wetness: mode === 'painter' ? 0.86 : 0.72,
-          bristleRoughness: mode === 'painter' ? 0.52 : 0.35,
-          capillaryBleed: mode === 'machine' ? 0.22 : 0.0,
-          pigmentId: pid,
-          pigmentCluster: pigmentClusterIndex(pid),
-          speed: mode === 'painter' ? 1.05 : 1.25,
-        });
-      }
+    // Prioritize highest-error visual areas first (or take all cells for full underpainting)!
+    if (!opts.coverEntireCanvas) {
+      candidates.sort((a, b) => b.err - a.err);
     }
-  }
-  // Cluster Stage 2 washes by pigment so the artist paints sky blues together, then warm ochres, etc.
-  stage2Strokes.sort((a, b) => a.pigmentCluster - b.pigmentCluster || b.points[0].v - a.points[0].v);
-  strokes.push(...stage2Strokes);
+    const chosen = opts.coverEntireCanvas ? candidates : candidates.slice(0, opts.maxStrokes);
 
-  // =========================================================================
-  // STAGE 3: Form & Mass Modeling (ETF-aligned back-to-front by regional depth)
-  // =========================================================================
-  interface CandidateStroke {
-    stroke: PlannedStroke;
-    depth: number;
-  }
-  const stage3Candidates: CandidateStroke[] = [];
-  const s3GridX = mode === 'calligrapher' ? 6 : mode === 'machine' ? 8 : 9;
-  const s3GridY = mode === 'calligrapher' ? 7 : mode === 'machine' ? 9 : 11;
-
-  for (let r = 0; r < s3GridY; r++) {
-    for (let c = 0; c < s3GridX; c++) {
-      const u = Math.max(0.04, Math.min(0.96, (c + 0.5 + (rng() - 0.5) * 0.55) / s3GridX));
-      const v = Math.max(0.04, Math.min(0.96, 1 - (r + 0.5 + (rng() - 0.5) * 0.55) / s3GridY));
-      const depth = sampleFieldValue(target.depthMap, target.width, target.height, u, v);
-      const sal = sampleFieldValue(target.saliencyMap, target.width, target.height, u, v);
-      const col = sampleTargetColor(target, u, v);
-      const lum = 0.299 * col[0] + 0.587 * col[1] + 0.114 * col[2];
-
-      if (mode === 'calligrapher') {
-        // Calligrapher focuses decisively on darker ink forms and salient contours
-        if (lum > 0.72 && sal < 0.45) continue;
-        if (rng() > 0.45 + sal * 0.55) continue;
-      } else if (sal < 0.22 && rng() > 0.55) {
-        continue;
-      }
-
-      const stepLen = mode === 'calligrapher' ? 0.038 : 0.028;
-      const maxSteps = mode === 'calligrapher' ? 6 : 5;
-      const pts = traceETFStreamline(target, etf, u, v, stepLen, maxSteps, 0.24, col, 0.82);
+    const passStrokes: Array<{ stroke: PlannedStroke; depth: number }> = [];
+    for (const c of chosen) {
+      const col = sampleTargetColor(target, c.u, c.v);
+      const pts = traceETFStreamline(
+        target,
+        etf,
+        c.u,
+        c.v,
+        opts.stepLen,
+        opts.maxSteps,
+        opts.colorTolerance,
+        col,
+        0.82
+      );
       if (pts.length < 2) continue;
 
       const pid = nearestPigment(col);
-      stage3Candidates.push({
-        depth,
-        stroke: {
-          id: nextId++,
-          stage: 3,
-          tool:
-            mode === 'calligrapher'
-              ? 'bamboo'
-              : mode === 'machine'
-              ? 'silverpoint'
-              : 'filbert',
-          points: pts,
-          color: col,
-          width:
-            mode === 'calligrapher'
-              ? 0.032 + (1 - lum) * 0.022
-              : mode === 'machine'
-              ? 0.026 + rng() * 0.012
-              : 0.036 + rng() * 0.015,
-          opacity: mode === 'calligrapher' ? 0.68 : mode === 'machine' ? 0.48 : 0.74,
-          impasto: mode === 'painter' ? 0.62 : 0.10,
-          wetness: mode === 'painter' ? 0.90 : mode === 'calligrapher' ? 0.85 : 0.55,
-          bristleRoughness: mode === 'calligrapher' ? 0.68 : 0.58,
-          capillaryBleed: mode === 'calligrapher' ? 0.75 : 0.0,
-          pigmentId: pid,
-          pigmentCluster: pigmentClusterIndex(pid),
-          speed: mode === 'calligrapher' ? 0.68 : 1.0,
-          pauseBefore: mode === 'calligrapher' ? 0.30 : 0.0,
-        },
-      });
-    }
-  }
-  // Order back-to-front by regional depth, with pigment sub-clustering inside each depth band!
-  stage3Candidates.sort((a, b) => {
-    const bandA = Math.floor(a.depth * 3);
-    const bandB = Math.floor(b.depth * 3);
-    if (bandA !== bandB) return bandA - bandB;
-    return a.stroke.pigmentCluster - b.stroke.pigmentCluster;
-  });
-  strokes.push(...stage3Candidates.map((c) => c.stroke));
-
-  // =========================================================================
-  // STAGE 4: Color Refinement & Palette Grouping (Focal anatomy & contrast)
-  // =========================================================================
-  const stage4Strokes: PlannedStroke[] = [];
-  const s4TargetCount = mode === 'calligrapher' ? 18 : mode === 'machine' ? 48 : 68;
-  let attempts = 0;
-
-  while (stage4Strokes.length < s4TargetCount && attempts < s4TargetCount * 10) {
-    attempts++;
-    const u = 0.05 + rng() * 0.90;
-    const v = 0.05 + rng() * 0.90;
-    const sal = sampleFieldValue(target.saliencyMap, target.width, target.height, u, v);
-    const [, , coh] = sampleTangent(etf, u, v);
-    const gx = Math.floor(u * (etf.width - 1));
-    const gy = Math.floor((1 - v) * (etf.height - 1));
-    const edgeStrength = etf.gradMag[gy * etf.width + gx];
-
-    // Bias strongly toward high-saliency regions & strong structural contours
-    const score = sal * 0.65 + Math.min(1, edgeStrength * 1.4) * 0.35 + coh * 0.15;
-    if (rng() > score) continue;
-
-    const col = sampleTargetColor(target, u, v);
-    const lum = 0.299 * col[0] + 0.587 * col[1] + 0.114 * col[2];
-    if (mode === 'calligrapher' && lum > 0.62) continue;
-
-    const pts = traceETFStreamline(
-      target,
-      etf,
-      u,
-      v,
-      mode === 'calligrapher' ? 0.032 : 0.020,
-      mode === 'calligrapher' ? 5 : 4,
-      0.19,
-      col,
-      0.86
-    );
-    if (pts.length < 2) continue;
-
-    const pid = nearestPigment(col);
-    stage4Strokes.push({
-      id: nextId++,
-      stage: 4,
-      tool:
-        mode === 'calligrapher'
-          ? 'bamboo'
-          : mode === 'machine'
-          ? 'silverpoint'
-          : rng() > 0.38
-          ? 'sable'
-          : 'filbert',
-      points: pts,
-      color: col,
-      width:
-        mode === 'calligrapher'
-          ? 0.016 + (1 - lum) * 0.014
-          : mode === 'machine'
-          ? 0.009 + rng() * 0.008
-          : 0.019 + rng() * 0.012,
-      opacity: mode === 'calligrapher' ? 0.88 : mode === 'machine' ? 0.68 : 0.84,
-      impasto: mode === 'painter' ? 0.78 : 0.12,
-      wetness: mode === 'painter' ? 0.94 : mode === 'calligrapher' ? 0.72 : 0.35,
-      bristleRoughness: mode === 'calligrapher' ? 0.82 : 0.55,
-      capillaryBleed: mode === 'calligrapher' ? 0.42 : 0.0,
-      pigmentId: pid,
-      pigmentCluster: pigmentClusterIndex(pid),
-      speed: mode === 'calligrapher' ? 0.92 : 1.08,
-      pauseBefore: mode === 'calligrapher' ? 0.28 : 0.0,
-    });
-  }
-
-  // Cluster Stage 4 strictly by pigment proximity so the artist dips once and paints 4–10 related strokes!
-  stage4Strokes.sort((a, b) => a.pigmentCluster - b.pigmentCluster);
-  strokes.push(...stage4Strokes);
-
-  // =========================================================================
-  // STAGE 5: Impasto Accents, Crisp Highlights & Final Appraisal
-  // =========================================================================
-  const stage5Strokes: PlannedStroke[] = [];
-  const s5Count = mode === 'calligrapher' ? 10 : mode === 'machine' ? 20 : 28;
-  let s5Attempts = 0;
-
-  while (stage5Strokes.length < s5Count && s5Attempts < s5Count * 16) {
-    s5Attempts++;
-    const u = 0.06 + rng() * 0.88;
-    const v = 0.06 + rng() * 0.88;
-    const col = sampleTargetColor(target, u, v);
-    const lum = 0.299 * col[0] + 0.587 * col[1] + 0.114 * col[2];
-    const sal = sampleFieldValue(target.saliencyMap, target.width, target.height, u, v);
-
-    // Painter picks luminous sunlit highlights & rich dark focal accents; Calligrapher picks decisive darkest ink accents
-    if (mode === 'calligrapher') {
-      if (lum > 0.34 || sal < 0.42) continue;
-    } else if (mode === 'machine') {
-      const gx = Math.floor(u * (etf.width - 1));
-      const gy = Math.floor((1 - v) * (etf.height - 1));
-      if (etf.gradMag[gy * etf.width + gx] < 0.26) continue;
-    } else {
-      const isHighlight = lum > 0.66 && sal > 0.36;
-      const isDeepAccent = lum < 0.22 && sal > 0.65;
-      if (!isHighlight && !isDeepAccent) continue;
+      const st: PlannedStroke = {
+        id: nextId++,
+        stage: opts.stage,
+        tool: opts.tool,
+        points: pts,
+        color: col,
+        width: opts.radiusMin + rng() * (opts.radiusMax - opts.radiusMin),
+        opacity: opts.opacity,
+        impasto: opts.impasto,
+        wetness: opts.wetness,
+        bristleRoughness: opts.bristleRoughness,
+        capillaryBleed: opts.capillaryBleed,
+        pigmentId: pid,
+        pigmentCluster: pigmentClusterIndex(pid),
+        speed: opts.speed,
+        pauseBefore: mode === 'calligrapher' && opts.stage >= 3 ? 0.16 : 0,
+      };
+      tracker.splatStroke(st);
+      passStrokes.push({ stroke: st, depth: c.depth });
     }
 
-    const pts = traceETFStreamline(target, etf, u, v, 0.017, 3, 0.22, col, 0.94);
-    if (pts.length < 2) continue;
-
-    // Slight luminous lift on sunlit impasto highlights for Painter
-    const boostedCol: [number, number, number] =
-      mode === 'painter' && lum > 0.64
-        ? [
-            Math.min(0.99, col[0] * 1.07 + 0.03),
-            Math.min(0.99, col[1] * 1.06 + 0.025),
-            Math.min(0.98, col[2] * 1.04 + 0.015),
-          ]
-        : col;
-
-    const pid = nearestPigment(boostedCol);
-    stage5Strokes.push({
-      id: nextId++,
-      stage: 5,
-      tool:
-        mode === 'calligrapher'
-          ? 'bamboo'
-          : mode === 'machine'
-          ? 'silverpoint'
-          : rng() > 0.45
-          ? 'knife'
-          : 'sable',
-      points: pts,
-      color: boostedCol,
-      width:
-        mode === 'calligrapher'
-          ? 0.012 + rng() * 0.008
-          : mode === 'machine'
-          ? 0.0065
-          : 0.016 + rng() * 0.010,
-      opacity: mode === 'painter' ? 0.94 : 0.90,
-      impasto: mode === 'painter' ? 1.0 : 0.18,
-      wetness: mode === 'painter' ? 1.0 : 0.55,
-      bristleRoughness: mode === 'calligrapher' ? 0.92 : 0.45,
-      capillaryBleed: mode === 'calligrapher' ? 0.25 : 0.0,
-      pigmentId: pid,
-      pigmentCluster: pigmentClusterIndex(pid),
-      speed: mode === 'calligrapher' ? 1.15 : 0.88,
-      pauseBefore: mode === 'calligrapher' ? 0.35 : 0.08,
+    // Order back-to-front by depth band & clustered by pigment so the artist paints like a human!
+    passStrokes.sort((a, b) => {
+      const bandA = Math.floor(a.depth * 3);
+      const bandB = Math.floor(b.depth * 3);
+      if (bandA !== bandB) return bandA - bandB;
+      return a.stroke.pigmentCluster - b.stroke.pigmentCluster;
     });
-  }
-  stage5Strokes.sort((a, b) => a.pigmentCluster - b.pigmentCluster);
-  strokes.push(...stage5Strokes);
+    return passStrokes.map((p) => p.stroke);
+  };
 
-  // Calligrapher traditional cinnabar red studio seal stamp in lower-left corner!
   if (mode === 'calligrapher') {
+    // =========================================================================
+    // THE CALLIGRAPHER (Sumi Ink on Xuan Paper — decisive, luminous negative space)
+    // =========================================================================
+    strokes.push(
+      ...runErrorDrivenPass({
+        stage: 2,
+        cellSize: 16,
+        errorThreshold: 0.08,
+        maxStrokes: 20,
+        radiusMin: 0.052,
+        radiusMax: 0.068,
+        stepLen: 0.040,
+        maxSteps: 5,
+        colorTolerance: 0.22,
+        tool: 'bamboo',
+        opacity: 0.36,
+        impasto: 0.05,
+        wetness: 0.92,
+        bristleRoughness: 0.42,
+        capillaryBleed: 0.90,
+        speed: 1.05,
+        skipBrightPaper: 0.85,
+      })
+    );
+    strokes.push(
+      ...runErrorDrivenPass({
+        stage: 3,
+        cellSize: 9,
+        errorThreshold: 0.08,
+        maxStrokes: 38,
+        radiusMin: 0.024,
+        radiusMax: 0.036,
+        stepLen: 0.028,
+        maxSteps: 5,
+        colorTolerance: 0.16,
+        tool: 'bamboo',
+        opacity: 0.66,
+        impasto: 0.08,
+        wetness: 0.84,
+        bristleRoughness: 0.62,
+        capillaryBleed: 0.68,
+        speed: 1.15,
+        skipBrightPaper: 0.78,
+      })
+    );
+    strokes.push(
+      ...runErrorDrivenPass({
+        stage: 4,
+        cellSize: 5,
+        errorThreshold: 0.09,
+        maxStrokes: 42,
+        radiusMin: 0.012,
+        radiusMax: 0.020,
+        stepLen: 0.018,
+        maxSteps: 4,
+        colorTolerance: 0.12,
+        tool: 'bamboo',
+        opacity: 0.86,
+        impasto: 0.10,
+        wetness: 0.68,
+        bristleRoughness: 0.78,
+        capillaryBleed: 0.35,
+        speed: 1.25,
+        skipBrightPaper: 0.66,
+      })
+    );
+    // Traditional red cinnabar seal in lower-left corner
     strokes.push({
       id: nextId++,
       stage: 5,
@@ -759,21 +722,200 @@ export function buildPainterlyStrokePlan(
         { u: 0.11, v: 0.115, pressure: 0.92 },
       ],
       color: [0.74, 0.21, 0.16],
-      width: 0.017,
-      opacity: 0.90,
-      impasto: 0.25,
+      width: 0.015,
+      opacity: 0.9,
+      impasto: 0.22,
       wetness: 0.45,
       bristleRoughness: 0.35,
       capillaryBleed: 0.08,
       pigmentId: 'cadmiumRed',
       pigmentCluster: 4,
-      speed: 0.65,
-      pauseBefore: 0.45,
+      speed: 0.85,
+      pauseBefore: 0.3,
       dipBefore: true,
     });
+  } else if (mode === 'machine') {
+    // =========================================================================
+    // THE MACHINE (Silverpoint & Prussian/Sepia Architectural Washes on Cotton Rag)
+    // =========================================================================
+    strokes.push(
+      ...runErrorDrivenPass({
+        stage: 2,
+        cellSize: 14,
+        errorThreshold: 0.06,
+        maxStrokes: 36,
+        radiusMin: 0.050,
+        radiusMax: 0.064,
+        stepLen: 0.036,
+        maxSteps: 5,
+        colorTolerance: 0.18,
+        tool: 'silverpoint',
+        opacity: 0.44,
+        impasto: 0.04,
+        wetness: 0.72,
+        bristleRoughness: 0.32,
+        capillaryBleed: 0.18,
+        speed: 1.9,
+        skipBrightPaper: 0.91,
+      })
+    );
+    strokes.push(
+      ...runErrorDrivenPass({
+        stage: 3,
+        cellSize: 8,
+        errorThreshold: 0.065,
+        maxStrokes: 80,
+        radiusMin: 0.022,
+        radiusMax: 0.032,
+        stepLen: 0.024,
+        maxSteps: 5,
+        colorTolerance: 0.12,
+        tool: 'silverpoint',
+        opacity: 0.64,
+        impasto: 0.07,
+        wetness: 0.48,
+        bristleRoughness: 0.40,
+        capillaryBleed: 0.0,
+        speed: 2.1,
+      })
+    );
+    strokes.push(
+      ...runErrorDrivenPass({
+        stage: 4,
+        cellSize: 5,
+        errorThreshold: 0.065,
+        maxStrokes: 110,
+        radiusMin: 0.012,
+        radiusMax: 0.019,
+        stepLen: 0.016,
+        maxSteps: 4,
+        colorTolerance: 0.09,
+        tool: 'silverpoint',
+        opacity: 0.82,
+        impasto: 0.09,
+        wetness: 0.30,
+        bristleRoughness: 0.34,
+        capillaryBleed: 0.0,
+        speed: 2.25,
+      })
+    );
+    strokes.push(
+      ...runErrorDrivenPass({
+        stage: 5,
+        cellSize: 4,
+        errorThreshold: 0.075,
+        maxStrokes: 38,
+        radiusMin: 0.007,
+        radiusMax: 0.012,
+        stepLen: 0.012,
+        maxSteps: 3,
+        colorTolerance: 0.08,
+        tool: 'silverpoint',
+        opacity: 0.90,
+        impasto: 0.12,
+        wetness: 0.25,
+        bristleRoughness: 0.25,
+        capillaryBleed: 0.0,
+        speed: 2.15,
+        onlyHighlightsOrDarks: true,
+      })
+    );
+  } else {
+    // =========================================================================
+    // THE PAINTER (Atelier Oil on Primed Linen — Coarse-to-Fine Museum Craft!)
+    // =========================================================================
+    // Stage 2: Full-canvas sweeping oil underpainting washes (100% linen coverage, zero raw sky gaps!)
+    strokes.push(
+      ...runErrorDrivenPass({
+        stage: 2,
+        cellSize: 14,
+        errorThreshold: 0.0,
+        maxStrokes: 80,
+        radiusMin: 0.072,
+        radiusMax: 0.092,
+        stepLen: 0.044,
+        maxSteps: 5,
+        colorTolerance: 0.34,
+        tool: 'filbert',
+        opacity: 0.82,
+        impasto: 0.06,
+        wetness: 0.82,
+        bristleRoughness: 0.28,
+        capillaryBleed: 0.0,
+        speed: 2.4,
+        coverEntireCanvas: true,
+      })
+    );
+
+    // Stage 3: Medium sculptural form modeling following flow lines & edges
+    strokes.push(
+      ...runErrorDrivenPass({
+        stage: 3,
+        cellSize: 8,
+        errorThreshold: 0.045,
+        maxStrokes: 86,
+        radiusMin: 0.028,
+        radiusMax: 0.040,
+        stepLen: 0.026,
+        maxSteps: 5,
+        colorTolerance: 0.14,
+        tool: 'filbert',
+        opacity: 0.86,
+        impasto: 0.15,
+        wetness: 0.84,
+        bristleRoughness: 0.36,
+        capillaryBleed: 0.0,
+        speed: 2.5,
+      })
+    );
+
+    // Stage 4: Crisp fine sable brushwork (windows, stonework, foliage, portraits, reflections)
+    strokes.push(
+      ...runErrorDrivenPass({
+        stage: 4,
+        cellSize: 5,
+        errorThreshold: 0.045,
+        maxStrokes: 140,
+        radiusMin: 0.015,
+        radiusMax: 0.023,
+        stepLen: 0.018,
+        maxSteps: 4,
+        colorTolerance: 0.10,
+        tool: 'sable',
+        opacity: 0.92,
+        impasto: 0.21,
+        wetness: 0.88,
+        bristleRoughness: 0.30,
+        capillaryBleed: 0.0,
+        speed: 2.75,
+      })
+    );
+
+    // Stage 5: Selective sunlit impasto accents & crisp micro-highlights!
+    strokes.push(
+      ...runErrorDrivenPass({
+        stage: 5,
+        cellSize: 4,
+        errorThreshold: 0.055,
+        maxStrokes: 42,
+        radiusMin: 0.008,
+        radiusMax: 0.015,
+        stepLen: 0.012,
+        maxSteps: 3,
+        colorTolerance: 0.085,
+        tool: 'sable',
+        opacity: 0.94,
+        impasto: 0.40,
+        wetness: 0.95,
+        bristleRoughness: 0.28,
+        capillaryBleed: 0.0,
+        speed: 2.6,
+        onlyHighlightsOrDarks: true,
+      })
+    );
   }
 
-  // Assign authentic palette dip, rag wipe, and turpentine rinse choreography across pigment cluster transitions
+  // Assign natural palette dip, rag wipe, and turpentine rinse choreography across pigment cluster runs
   let lastPigment: PigmentId | null = null;
   let strokesSinceDip = 0;
   let lastStage = 0;
@@ -781,12 +923,12 @@ export function buildPainterlyStrokePlan(
     const st = strokes[i];
     const stageChanged = st.stage !== lastStage;
     const pigmentChanged = lastPigment !== null && st.pigmentId !== lastPigment;
-    const maxRun = mode === 'calligrapher' ? 3 : st.stage === 2 ? 5 : 7;
+    const maxRun = mode === 'calligrapher' ? 6 : st.stage >= 4 ? 20 : 13;
 
     if (st.stage >= 2) {
-      if (stageChanged || pigmentChanged || strokesSinceDip >= maxRun) {
+      if (stageChanged || (pigmentChanged && strokesSinceDip >= 6) || strokesSinceDip >= maxRun) {
         st.dipBefore = true;
-        if (pigmentChanged && st.stage >= 3 && i % 2 === 0) {
+        if (pigmentChanged && st.stage >= 3 && i % 7 === 0) {
           st.rinseBefore = true;
         } else if (stageChanged && st.stage >= 3) {
           st.wipeBefore = true;
@@ -814,11 +956,14 @@ export function planInterventionStrokes(
   const out: PlannedStroke[] = [];
   let id = startId;
 
-  const accentColors: Record<ArtistMode, { shadow: [number, number, number]; mid: [number, number, number]; lit: [number, number, number]; pid: PigmentId }> = {
+  const accentColors: Record<
+    ArtistMode,
+    { shadow: [number, number, number]; mid: [number, number, number]; lit: [number, number, number]; pid: PigmentId }
+  > = {
     painter: {
       shadow: [0.24, 0.18, 0.16],
-      mid: [0.76, 0.38, 0.23], // Warm Cadmium-Ochre dialogue mark
-      lit: [0.95, 0.84, 0.56], // Luminous gold impasto accent
+      mid: [0.76, 0.38, 0.23],
+      lit: [0.95, 0.84, 0.56],
       pid: 'cadmiumRed',
     },
     calligrapher: {
@@ -841,7 +986,6 @@ export function planInterventionStrokes(
     const basePts = simplifyPolyline(s.points, 14);
     if (basePts.length < 2) continue;
 
-    // 1. Volumetric shadow anchor offset slightly down-right
     out.push({
       id: id++,
       stage: 3,
@@ -852,59 +996,57 @@ export function planInterventionStrokes(
         pressure: p.pressure * 0.85,
       })),
       color: pal.shadow,
-      width: mode === 'calligrapher' ? 0.022 : 0.028,
+      width: mode === 'calligrapher' ? 0.018 : 0.022,
       opacity: 0.65,
-      impasto: mode === 'painter' ? 0.55 : 0.12,
-      wetness: 0.92,
-      bristleRoughness: 0.58,
-      capillaryBleed: mode === 'calligrapher' ? 0.68 : 0.0,
+      impasto: mode === 'painter' ? 0.25 : 0.10,
+      wetness: 0.90,
+      bristleRoughness: 0.45,
+      capillaryBleed: mode === 'calligrapher' ? 0.65 : 0.0,
       pigmentId: 'burntUmber',
       pigmentCluster: 2,
-      speed: 0.92,
+      speed: 1.2,
       dipBefore: true,
       isIntervention: true,
     });
 
-    // 2. Expressive body stroke directly along visitor's new mark
     out.push({
       id: id++,
       stage: 4,
-      tool: mode === 'calligrapher' ? 'bamboo' : mode === 'machine' ? 'silverpoint' : 'filbert',
+      tool: mode === 'calligrapher' ? 'bamboo' : mode === 'machine' ? 'silverpoint' : 'sable',
       points: basePts,
       color: pal.mid,
-      width: mode === 'calligrapher' ? 0.018 : 0.024,
+      width: mode === 'calligrapher' ? 0.014 : 0.016,
       opacity: 0.86,
-      impasto: mode === 'painter' ? 0.82 : 0.14,
-      wetness: 0.95,
-      bristleRoughness: 0.52,
-      capillaryBleed: mode === 'calligrapher' ? 0.48 : 0.0,
+      impasto: mode === 'painter' ? 0.42 : 0.12,
+      wetness: 0.92,
+      bristleRoughness: 0.42,
+      capillaryBleed: mode === 'calligrapher' ? 0.42 : 0.0,
       pigmentId: pal.pid,
       pigmentCluster: 4,
-      speed: 0.95,
+      speed: 1.25,
       dipBefore: true,
       isIntervention: true,
     });
 
-    // 3. Sunlit impasto rim highlight along the north-left edge
     out.push({
       id: id++,
       stage: 5,
       tool: mode === 'calligrapher' ? 'bamboo' : mode === 'machine' ? 'silverpoint' : 'sable',
       points: basePts.map((p) => ({
-        u: Math.max(0.03, p.u - 0.005),
-        v: Math.min(0.97, p.v + 0.005),
+        u: Math.max(0.03, p.u - 0.004),
+        v: Math.min(0.97, p.v + 0.004),
         pressure: p.pressure * 0.9,
       })),
       color: pal.lit,
-      width: mode === 'painter' ? 0.013 : 0.010,
+      width: mode === 'painter' ? 0.009 : 0.008,
       opacity: 0.92,
-      impasto: mode === 'painter' ? 0.98 : 0.18,
-      wetness: 1.0,
-      bristleRoughness: 0.4,
+      impasto: mode === 'painter' ? 0.72 : 0.16,
+      wetness: 0.98,
+      bristleRoughness: 0.35,
       capillaryBleed: 0.0,
       pigmentId: 'yellowOchre',
       pigmentCluster: 3,
-      speed: 0.9,
+      speed: 1.2,
       isIntervention: true,
     });
   }
@@ -930,20 +1072,19 @@ export function planArtistSignatureStrokes(
     stage: 5,
     tool: mode === 'calligrapher' ? 'bamboo' : mode === 'machine' ? 'silverpoint' : 'sable',
     color: sigColor,
-    width: 0.0062,
+    width: 0.0055,
     opacity: 0.88,
-    impasto: mode === 'painter' ? 0.45 : 0.1,
+    impasto: mode === 'painter' ? 0.42 : 0.1,
     wetness: 0.85,
-    bristleRoughness: 0.35,
+    bristleRoughness: 0.3,
     capillaryBleed: mode === 'calligrapher' ? 0.15 : 0,
     pigmentId: mode === 'calligrapher' ? 'cadmiumRed' : 'burntUmber',
     pigmentCluster: 2,
-    speed: 0.85,
+    speed: 0.95,
     isSignature: true,
   };
 
   return [
-    // Stylized "II" atelier monogram + underline flourish at lower-right (u: 0.82..0.92, v: 0.05..0.11)
     {
       ...base,
       id: startId,

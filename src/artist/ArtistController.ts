@@ -243,9 +243,9 @@ export class ArtistController {
    * by depositing strokes through the EXACT same PaintEngine physical path (never skipping/fading!).
    */
   public fastForwardTo(target: 'palette' | 'stage1' | 'mid' | 'complete'): void {
-    const dtStep = 0.045;
+    const dtStep = 0.055;
     let guard = 0;
-    const maxSteps = 4500;
+    const maxSteps = 9000;
     while (guard++ < maxSteps) {
       this.update(dtStep, guard * dtStep, false);
       if (target === 'palette' && (this.behavior === 'dipping' || this.behavior === 'mixing')) {
@@ -451,10 +451,10 @@ export class ArtistController {
         if (this.stateTimer >= this.stateDuration) {
           const pauseBefore = this.activeStroke?.pauseBefore ?? 0;
           // Occasional organic mid-air hesitation beat (authentic artist contemplation)
-          if (pauseBefore > 0.08 || (this.activeStroke && this.activeStroke.id % 19 === 0)) {
+          if (pauseBefore > 0.08 || (this.activeStroke && this.activeStroke.id % 31 === 0)) {
             this.behavior = 'hesitating';
             this.stateTimer = 0;
-            this.stateDuration = Math.max(0.24, pauseBefore);
+            this.stateDuration = Math.max(0.18, pauseBefore);
           } else {
             this.enterPaintingStroke();
           }
@@ -479,15 +479,15 @@ export class ArtistController {
           break;
         }
         const st = this.activeStroke;
-        // Traverse stroke at realistic human speed (UV units / sec)
-        const baseUvSpeed = this.mode === 'calligrapher' ? 0.56 : 0.72;
+        // Traverse stroke at agile human brushwork speed (UV units / sec)
+        const baseUvSpeed = this.mode === 'calligrapher' ? 0.82 : 1.38;
         const uvSpeed = baseUvSpeed * st.speed;
         const stepDist = uvSpeed * dt;
         const prevDist = this.strokeDist;
         this.strokeDist = Math.min(this.strokeTotalLen, this.strokeDist + stepDist);
 
         // Emit physical contact stamps evenly spaced along the traversed arc!
-        const stampSpacing = Math.max(0.0042, st.width * 0.36);
+        const stampSpacing = Math.max(0.0038, st.width * 0.38);
         if (this.lastStampDist < 0) {
           this.emitContactStampAtDist(st, 0);
           this.lastStampDist = 0;
@@ -509,7 +509,7 @@ export class ArtistController {
         this.computePaintingShaftDirection(this.targetShaftDir);
 
         // Update bristle color fade as paint depletes
-        this.rig.setLoadedPigment(st.color, this.currentPaintLoad);
+        this.rig.setLoadedPigment(sample.color, this.currentPaintLoad);
 
         if (this.strokeDist >= this.strokeTotalLen) {
           this.cursor++;
@@ -580,7 +580,7 @@ export class ArtistController {
     if (this.cursor >= this.queue.length) {
       // Final deliberate appraisal step-back before reveal!
       if (this.stage !== 'complete' && this.behavior !== 'steppingBack') {
-        this.enterStepBack(1.35);
+        this.enterStepBack(1.1);
       } else {
         this.enterComplete();
       }
@@ -598,7 +598,7 @@ export class ArtistController {
       );
       this.lastStageNum = next.stage;
       this.updateStageLabel(next.stage);
-      this.enterStepBack(1.15);
+      this.enterStepBack(0.95);
       return;
     }
 
@@ -621,9 +621,9 @@ export class ArtistController {
     if (next.rinseBefore) {
       this.behavior = 'rinsing';
       this.stateTimer = 0;
-      this.stateDuration = 0.55;
+      this.stateDuration = 0.36;
       this.audio.playTurpentineClink();
-      this.beginTrajectoryTo(this.studio.getRinseWorldPos(), 0.45);
+      this.beginTrajectoryTo(this.studio.getRinseWorldPos(), 0.32);
     } else if (next.dipBefore || this.currentPaintLoad < 0.25) {
       this.enterDipping();
     } else {
@@ -638,18 +638,18 @@ export class ArtistController {
     }
     this.behavior = 'dipping';
     this.stateTimer = 0;
-    this.stateDuration = 0.42;
+    this.stateDuration = 0.28;
     const pigmentPos =
       this.mode === 'calligrapher'
         ? this.studio.getMixWellWorldPos()
         : this.studio.getPigmentWorldPos(this.activeStroke.pigmentId);
-    this.beginTrajectoryTo(pigmentPos, 0.38);
+    this.beginTrajectoryTo(pigmentPos, 0.25);
   }
 
   private enterMixing(): void {
     this.behavior = 'mixing';
     this.stateTimer = 0;
-    this.stateDuration = this.mode === 'calligrapher' ? 0.42 : 0.52;
+    this.stateDuration = this.mode === 'calligrapher' ? 0.30 : 0.34;
     this.audio.playPaletteMix();
   }
 
@@ -659,11 +659,12 @@ export class ArtistController {
       return;
     }
     const p0 = this.activeStroke.points[0];
-    this.studio.canvasUvToWorld(p0.u, p0.v, 0.055, this._tmpTip);
+    this.studio.canvasUvToWorld(p0.u, p0.v, 0.048, this._tmpTip);
     const travelDist = this.currentTip.distanceTo(this._tmpTip);
     this.behavior = 'approaching';
     this.stateTimer = 0;
-    this.stateDuration = Math.max(0.16, Math.min(0.65, 0.14 + travelDist * 0.68));
+    const baseHop = this.activeStroke.stage >= 4 ? 0.042 : 0.068;
+    this.stateDuration = Math.max(0.038, Math.min(0.28, baseHop + travelDist * 0.24));
     this.beginTrajectoryTo(this._tmpTip, this.stateDuration);
   }
 
@@ -711,18 +712,40 @@ export class ArtistController {
       st.tool === 'charcoal' || st.tool === 'silverpoint'
         ? 0.08
         : st.tool === 'bamboo'
-        ? 0.72
-        : 0.42;
+        ? 0.65
+        : st.stage >= 4
+        ? 0.22
+        : 0.35;
     const frac = Math.min(1, dist / Math.max(0.01, this.strokeTotalLen));
-    const localLoad = Math.max(0.18, this.currentPaintLoad - frac * depletionRate * 0.55);
+    const localLoad = Math.max(0.32, this.currentPaintLoad - frac * depletionRate * 0.45);
+
+    const detailBlend =
+      st.isIntervention || st.isSignature || st.stage === 1
+        ? 0.0
+        : this.mode === 'calligrapher'
+        ? st.stage === 2
+          ? 0.16
+          : st.stage === 3
+          ? 0.44
+          : st.stage === 4
+          ? 0.68
+          : 0.0
+        : st.stage === 2
+        ? 0.44
+        : st.stage === 3
+        ? 0.68
+        : st.stage === 4
+        ? 0.90
+        : 0.65;
 
     this.paintEngine.depositStamp({
       u: sample.u,
       v: sample.v,
       dirU,
       dirV,
-      color: st.color,
-      radius: st.width * (0.75 + 0.35 * sample.pressure),
+      color: sample.color,
+      detailBlend,
+      radius: st.width * (0.78 + 0.28 * sample.pressure),
       opacity: st.opacity,
       impasto: st.impasto,
       wetness: st.wetness,
@@ -736,16 +759,23 @@ export class ArtistController {
 
     this.lastStampU = sample.u;
     this.lastStampV = sample.v;
-    this.currentPaintLoad = Math.max(0.18, this.currentPaintLoad - 0.0022 * depletionRate);
+    this.currentPaintLoad = Math.max(0.28, this.currentPaintLoad - 0.0014 * depletionRate);
   }
 
   private sampleStrokeAtDist(
     st: PlannedStroke,
     dist: number
-  ): { u: number; v: number; pressure: number; dirU: number; dirV: number } {
+  ): { u: number; v: number; pressure: number; dirU: number; dirV: number; color: [number, number, number] } {
     const pts = st.points;
     if (pts.length === 1) {
-      return { u: pts[0].u, v: pts[0].v, pressure: pts[0].pressure, dirU: 1, dirV: 0 };
+      return {
+        u: pts[0].u,
+        v: pts[0].v,
+        pressure: pts[0].pressure,
+        dirU: 1,
+        dirV: 0,
+        color: pts[0].color || st.color,
+      };
     }
     let idx = 0;
     while (idx < this.strokeLengths.length - 2 && this.strokeLengths[idx + 1] < dist) {
@@ -760,12 +790,19 @@ export class ArtistController {
     const du = b.u - a.u;
     const dv = b.v - a.v;
     const len = Math.hypot(du, dv) || 1;
+    const ca = a.color || st.color;
+    const cb = b.color || st.color;
     return {
       u: a.u + du * t,
       v: a.v + dv * t,
       pressure: a.pressure + (b.pressure - a.pressure) * t,
       dirU: du / len,
       dirV: dv / len,
+      color: [
+        ca[0] + (cb[0] - ca[0]) * t,
+        ca[1] + (cb[1] - ca[1]) * t,
+        ca[2] + (cb[2] - ca[2]) * t,
+      ],
     };
   }
 

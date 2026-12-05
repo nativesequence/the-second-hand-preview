@@ -292,6 +292,7 @@ class SecondHandExhibition {
       effectiveApiUrl
     );
     if (seq !== this.commissionSeq) return;
+    this.paintEngine.setTargetComposition(target.rgba, target.width, target.height);
 
     if (!asArrivalDemo && interpretation.source === 'live-ai') {
       this.ui.showToast('Second Hand studied your drawing via Cloudflare Workers AI.');

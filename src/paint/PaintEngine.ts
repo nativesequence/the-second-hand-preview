@@ -19,6 +19,7 @@ export interface BrushStampParams {
   dirU: number;
   dirV: number;
   color: [number, number, number];
+  detailBlend?: number;
   radius: number;
   aspect?: number;
   opacity: number;
@@ -77,6 +78,7 @@ export class PaintEngine {
 
   public readonly surfaceMaterial: THREE.ShaderMaterial;
   private sketchTexture: THREE.DataTexture | THREE.CanvasTexture;
+  private targetTexture: THREE.DataTexture;
   private totalStamps = 0;
 
   constructor(renderer: THREE.WebGLRenderer, width: number, height: number) {
@@ -111,6 +113,10 @@ export class PaintEngine {
     const quadGeo = new THREE.PlaneGeometry(2, 2);
     this.quadMesh = new THREE.Mesh(quadGeo);
     this.quadScene.add(this.quadMesh);
+
+    const neutralTarget = new Uint8Array([238, 232, 219, 255, 238, 232, 219, 255, 238, 232, 219, 255, 238, 232, 219, 255]);
+    this.targetTexture = new THREE.DataTexture(neutralTarget, 2, 2, THREE.RGBAFormat);
+    this.targetTexture.needsUpdate = true;
 
     this.initAlbedoMat = new THREE.ShaderMaterial({
       vertexShader: QUAD_VERTEX_SHADER,
@@ -148,9 +154,11 @@ export class PaintEngine {
       uniforms: {
         uPrevAlbedo: { value: null },
         uPrevState: { value: null },
+        uTargetMap: { value: this.targetTexture },
         uCenter: { value: new THREE.Vector2(0.5, 0.5) },
         uDir: { value: new THREE.Vector2(1, 0) },
         uColor: { value: new THREE.Color('#28457e') },
+        uDetailBlend: { value: 0.0 },
         uRadius: { value: 0.03 },
         uAspect: { value: 1.45 },
         uOpacity: { value: 0.65 },
@@ -283,6 +291,28 @@ export class PaintEngine {
     this.surfaceMaterial.uniforms.uSketchMap.value = tex;
   }
 
+  public setTargetComposition(rgba: Uint8ClampedArray, width: number, height: number): void {
+    if (this.targetTexture) {
+      this.targetTexture.dispose();
+    }
+    // Flip rows explicitly so top of 2D canvas (y=0) maps cleanly to WebGL v=1 across all GPUs
+    const flipped = new Uint8Array(width * height * 4);
+    const rowBytes = width * 4;
+    for (let y = 0; y < height; y++) {
+      const srcOffset = (height - 1 - y) * rowBytes;
+      flipped.set(rgba.subarray(srcOffset, srcOffset + rowBytes), y * rowBytes);
+    }
+    const tex = new THREE.DataTexture(flipped, width, height, THREE.RGBAFormat);
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.flipY = false;
+    tex.needsUpdate = true;
+    this.targetTexture = tex;
+    this.stampAlbedoMat.uniforms.uTargetMap.value = tex;
+  }
+
   public reset(medium: ArtistMode): void {
     this.medium = medium;
     this.totalStamps = 0;
@@ -369,9 +399,11 @@ export class PaintEngine {
     const ua = this.stampAlbedoMat.uniforms;
     ua.uPrevAlbedo.value = scratchAlbedo.texture;
     ua.uPrevState.value = scratchState.texture;
+    ua.uTargetMap.value = this.targetTexture;
     ua.uCenter.value.set(p.u, p.v);
     ua.uDir.value.set(p.dirU, p.dirV);
     ua.uColor.value.setRGB(p.color[0], p.color[1], p.color[2]);
+    ua.uDetailBlend.value = p.detailBlend ?? 0.0;
     ua.uRadius.value = p.radius;
     ua.uAspect.value = aspect;
     ua.uOpacity.value = p.opacity;
@@ -542,6 +574,7 @@ export class PaintEngine {
     this.dryStateMat.dispose();
     this.surfaceMaterial.dispose();
     this.sketchTexture.dispose();
+    this.targetTexture.dispose();
     this.quadMesh.geometry.dispose();
   }
 }

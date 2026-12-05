@@ -585,7 +585,7 @@ export class MuseumUI {
           <div class="museum-kicker">Exhibition Reveal</div>
           <h2 class="drawer-title">${this.currentSketch?.title || 'Finished Commission'}</h2>
         </div>
-        <button class="btn btn-mono" data-action="close">Hide</button>
+        <button class="btn btn-mono" data-action="close">View Canvas</button>
       </div>
 
       <div class="section-block" style="border-top:none;padding-top:0;">

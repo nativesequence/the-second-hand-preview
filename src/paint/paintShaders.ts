@@ -136,35 +136,35 @@ const GLSL_NOISE_AND_KM = /* glsl */ `
       impasto = mask * 0.06;
       groove = 0.5 + (tooth - 0.5) * 0.35;
     } else if (toolId < 1.5) {
-      // FILBERT (Hog-bristle oil brush): creamy impasto body with subtle organic bristle tracks & outer plow ridges
+      // FILBERT (Hog-bristle oil brush): creamy oil body with delicate natural bristle tracks & subtle edge bevel
       float d = sqrt(max(dist2, 0.0));
-      float bristleFreq = 11.0 + bristleRoughness * 14.0;
+      float bristleFreq = 10.0 + bristleRoughness * 10.0;
       float bristleCoord = local.y * bristleFreq + strokeSeed * 27.3;
-      float bristleWave = sin(bristleCoord + vnoise(local * 4.5 + strokeSeed * 7.0) * 1.6) * 0.5 + 0.5;
-      float bristleNoise = vnoise(vec2(bristleCoord * 0.55, local.x * 2.8 + strokeSeed * 11.1));
-      float bristles = mix(bristleNoise, bristleWave, 0.28);
+      float bristleWave = sin(bristleCoord + vnoise(local * 3.5 + strokeSeed * 7.0) * 1.4) * 0.5 + 0.5;
+      float bristleNoise = vnoise(vec2(bristleCoord * 0.45, local.x * 2.2 + strokeSeed * 11.1));
+      float bristles = mix(0.5, mix(bristleNoise, bristleWave, 0.22), 0.52);
 
-      // Dry-brush break-up when paint load depletes
-      float dryThreshold = (1.0 - paintLoad) * 0.65;
-      float dryBreak = smoothstep(dryThreshold - 0.14, dryThreshold + 0.24, bristles * 0.65 + tooth * 0.45);
-      float softEdge = 1.0 - smoothstep(0.55, 1.08, d + (bristles - 0.5) * 0.14);
+      // Dry-brush break-up only when paint load is genuinely low
+      float dryThreshold = (1.0 - paintLoad) * 0.56;
+      float dryBreak = smoothstep(dryThreshold - 0.16, dryThreshold + 0.24, bristles * 0.65 + tooth * 0.45);
+      float softEdge = 1.0 - smoothstep(0.42, 1.04, d + (bristles - 0.5) * 0.10);
 
-      mask = softEdge * mix(1.0, dryBreak, 0.30 + 0.70 * (1.0 - paintLoad));
+      mask = softEdge * mix(1.0, dryBreak, 0.22 + 0.78 * (1.0 - paintLoad));
 
-      // Outer flank paint plow ridges (real oil paint heaps up at the brush borders!)
-      float flank = smoothstep(0.46, 0.88, abs(local.y)) * (1.0 - smoothstep(0.88, 1.08, abs(local.y)));
-      ridge = flank * (1.0 - smoothstep(0.5, 1.05, abs(local.x)));
-      impasto = mask * (0.52 + 0.28 * bristles + 0.52 * ridge) * (0.48 + 0.52 * paintLoad);
-      groove = clamp(0.5 + (bristles - 0.5) * 0.52, 0.0, 1.0);
+      // Gentle oil edge ridge (natural loaded brush edge without harsh corduroying)
+      float flank = smoothstep(0.52, 0.90, abs(local.y)) * (1.0 - smoothstep(0.90, 1.08, abs(local.y)));
+      ridge = flank * (1.0 - smoothstep(0.55, 1.05, abs(local.x))) * 0.45;
+      impasto = mask * (0.45 + 0.18 * bristles + 0.35 * ridge) * (0.48 + 0.52 * paintLoad);
+      groove = clamp(0.5 + (bristles - 0.5) * 0.32, 0.0, 1.0);
     } else if (toolId < 2.5) {
-      // SABLE (Round fine detail oil brush): smooth creamy deposit with crisp core
+      // SABLE (Round fine detail oil brush): silky tapered deposit for crisp architectural & organic detail
       float d = sqrt(max(dist2, 0.0));
-      float fineBristle = vnoise(vec2(local.y * 28.0 + strokeSeed * 19.0, local.x * 4.0));
-      float dryBreak = smoothstep((1.0 - paintLoad) * 0.5, (1.0 - paintLoad) * 0.5 + 0.25, fineBristle * 0.55 + tooth * 0.5);
-      mask = (1.0 - smoothstep(0.45, 1.0, d)) * mix(1.0, dryBreak, (1.0 - paintLoad) * 0.75);
-      impasto = mask * (0.55 + 0.35 * (1.0 - d)) * (0.5 + 0.5 * paintLoad);
-      groove = clamp(0.5 + (fineBristle - 0.5) * 0.45, 0.0, 1.0);
-      ridge = smoothstep(0.55, 0.92, d) * (1.0 - smoothstep(0.92, 1.02, d)) * 0.4;
+      float fineBristle = vnoise(vec2(local.y * 18.0 + strokeSeed * 19.0, local.x * 3.0));
+      float dryBreak = smoothstep((1.0 - paintLoad) * 0.45, (1.0 - paintLoad) * 0.45 + 0.25, fineBristle * 0.55 + tooth * 0.5);
+      mask = (1.0 - smoothstep(0.35, 1.0, d)) * mix(1.0, dryBreak, (1.0 - paintLoad) * 0.65);
+      impasto = mask * (0.42 + 0.28 * (1.0 - d)) * (0.5 + 0.5 * paintLoad);
+      groove = clamp(0.5 + (fineBristle - 0.5) * 0.22, 0.0, 1.0);
+      ridge = smoothstep(0.60, 0.92, d) * (1.0 - smoothstep(0.92, 1.02, d)) * 0.22;
     } else if (toolId < 3.5) {
       // PALETTE KNIFE: razor beveled straight blade, heavy sculptural ridge!
       float bladeX = 1.0 - smoothstep(0.72, 1.0, abs(local.x));
@@ -246,10 +246,12 @@ export const STAMP_ALBEDO_SHADER = /* glsl */ `
 
   uniform sampler2D uPrevAlbedo;
   uniform sampler2D uPrevState;
+  uniform sampler2D uTargetMap;
 
   uniform vec2 uCenter;
   uniform vec2 uDir;
   uniform vec3 uColor;
+  uniform float uDetailBlend;
   uniform float uRadius;
   uniform float uAspect;
   uniform float uOpacity;
@@ -286,30 +288,32 @@ export const STAMP_ALBEDO_SHADER = /* glsl */ `
     }
 
     // Wet-on-wet smudge/pickup: sample slightly behind the bristle travel path
-    vec2 pullOffset = uDir * (uRadius * 0.42 * clamp(prevS.g, 0.0, 1.0));
+    vec2 pullOffset = uDir * (uRadius * 0.34 * clamp(prevS.g, 0.0, 1.0));
     pullOffset.x /= 0.8;
     vec4 draggedA = texture2D(uPrevAlbedo, clamp(vUv - pullOffset, vec2(0.002), vec2(0.998)));
-    float wetCarry = prevS.g * 0.45 * mask;
+    float wetCarry = prevS.g * 0.32 * mask * (1.0 - uDetailBlend * 0.55);
     vec3 baseCol = mix(prevA.rgb, draggedA.rgb, wetCarry);
 
-    // Subtle internal pigment modulation along bristles so every stroke has chromatic life
-    float bristleTint = (fp.z - 0.5) * 0.055;
-    vec3 brushCol = clamp(uColor + vec3(bristleTint * 0.9, bristleTint * 0.85, -bristleTint * 0.5), 0.015, 0.995);
+    // Multi-tone bristle pigment: blend brush's loaded pigment with fine local tonal detail along the stroke
+    vec3 targetLocal = texture2D(uTargetMap, vUv).rgb;
+    float bristleTint = (fp.z - 0.5) * 0.045;
+    vec3 loadedCol = mix(uColor, targetLocal, clamp(uDetailBlend, 0.0, 0.92));
+    vec3 brushCol = clamp(loadedCol + vec3(bristleTint * 0.9, bristleTint * 0.85, -bristleTint * 0.45), 0.015, 0.995);
 
     // Effective blend strength
-    float alpha = clamp(mask * uOpacity * (0.45 + 0.55 * uPaintLoad), 0.0, 0.96);
+    float alpha = clamp(mask * uOpacity * (0.48 + 0.52 * uPaintLoad), 0.0, 0.96);
 
     vec3 outRgb;
     if (uMediumId > 0.5 && uMediumId < 1.5) {
-      // Sumi Ink on Xuan paper: pure subtractive darkening wash
+      // Sumi Ink on Xuan paper: subtractive wash
       outRgb = kmMix(baseCol, brushCol, alpha);
     } else if (uToolId < 0.5 || uToolId > 4.5) {
-      // Charcoal / Silverpoint: subtractive glaze preserving underlying paper brightness
+      // Charcoal / Silverpoint
       outRgb = kmMix(baseCol, brushCol, alpha * 0.88);
     } else {
-      // Oil impasto: Kubelka-Munk subtractive mixing blended with opaque impasto cover at high thickness
+      // Oil impasto: Kubelka-Munk subtractive mixing blended with opaque cover for refined clarity
       vec3 kmCol = kmMix(baseCol, brushCol, alpha);
-      float opaqueCover = clamp(alpha * (0.28 + 0.42 * fp.y) * (1.0 - prevS.g * 0.45), 0.0, 0.72);
+      float opaqueCover = clamp(alpha * (0.34 + 0.38 * uDetailBlend + 0.25 * fp.y), 0.0, 0.84);
       outRgb = mix(kmCol, brushCol, opaqueCover);
     }
 
@@ -488,11 +492,11 @@ export const CANVAS_SURFACE_FRAGMENT_SHADER = /* glsl */ `
     vec2 cuv = clamp(uv, vec2(0.001), vec2(0.999));
     vec4 s = texture2D(uStateMap, cuv);
     float tooth = substrateTooth(cuv, uMediumId);
-    // Subtle, realistic fine linen grain on bare ground; dramatic sculptural relief on painted impasto!
-    float toothScale = (uMediumId < 0.5) ? 0.14 : (uMediumId < 1.5 ? 0.09 : 0.11);
-    float exposedTooth = tooth * toothScale * (1.0 - clamp(s.r * 0.78, 0.0, 0.78));
-    float impastoTerm = s.r * 3.15;
-    float grooveTerm = (s.b - 0.5) * (0.18 + s.r * 0.95);
+    // Fine Belgian linen weave showing through thin washes, with authentic painterly impasto on thick strokes
+    float toothScale = (uMediumId < 0.5) ? 0.13 : (uMediumId < 1.5 ? 0.08 : 0.10);
+    float exposedTooth = tooth * toothScale * (1.0 - clamp(s.r * 0.80, 0.0, 0.80));
+    float impastoTerm = s.r * 1.12;
+    float grooveTerm = (s.b - 0.5) * (0.05 + s.r * 0.28);
     return exposedTooth + impastoTerm + grooveTerm;
   }
 
@@ -506,8 +510,8 @@ export const CANVAS_SURFACE_FRAGMENT_SHADER = /* glsl */ `
     float paintCoverage = albedoTex.a;
 
     // Sobel 3x3 analytical normal perturbation from combined (substrate + impasto + bristle groove)
-    vec2 dx = vec2(uTexelSize.x * 1.35, 0.0);
-    vec2 dy = vec2(0.0, uTexelSize.y * 1.35);
+    vec2 dx = vec2(uTexelSize.x * 1.25, 0.0);
+    vec2 dy = vec2(0.0, uTexelSize.y * 1.25);
 
     float hTL = sampleCombinedHeight(vUv - dx + dy);
     float hT  = sampleCombinedHeight(vUv + dy);
@@ -521,7 +525,7 @@ export const CANVAS_SURFACE_FRAGMENT_SHADER = /* glsl */ `
     float gradX = (hTR + 2.0 * hR + hBR) - (hTL + 2.0 * hL + hBL);
     float gradY = (hTL + 2.0 * hT + hTR) - (hBL + 2.0 * hB + hBR);
 
-    float reliefStrength = (uMediumId < 0.5) ? 1.55 : (uMediumId < 1.5 ? 0.55 : 0.78);
+    float reliefStrength = (uMediumId < 0.5) ? 0.78 : (uMediumId < 1.5 ? 0.36 : 0.48);
     vec3 N = normalize(
       vWorldNormal
       - vWorldTangent * (gradX * reliefStrength)
