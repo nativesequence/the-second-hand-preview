@@ -53,7 +53,7 @@ export class MuseumUI {
 
   private activeSketchPad: SketchPad | null = null;
   private selectedMode: ArtistMode = 'painter';
-  private selectedStance: InterpretationStance = 'shared';
+  private selectedStance: InterpretationStance | 'original' = 'shared';
   private selectedPresetId: string | undefined;
   private activeCamera: CameraPreset = 'studio';
   private activePace: PaceMode = 'studio';
@@ -375,6 +375,10 @@ export class MuseumUI {
         <div>
           <span class="field-label">How Should The Artist Respond?</span>
           <div class="artist-cards">
+            <button class="artist-card ${this.selectedStance === 'original' ? 'selected' : ''}" data-stance="original">
+              <span class="artist-card-name">Keep original</span>
+              <span class="artist-card-med">Save my drawing as a PNG</span>
+            </button>
             <button class="artist-card ${this.selectedStance === 'refine' ? 'selected' : ''}" data-stance="refine">
               <span class="artist-card-name">Refine</span>
               <span class="artist-card-med">Elevate my lines</span>
@@ -390,7 +394,7 @@ export class MuseumUI {
           </div>
         </div>
 
-        <div>
+        <div data-artist-options>
           <span class="field-label">Choose The Second Hand</span>
           <div class="artist-cards">
             ${(['painter', 'calligrapher', 'machine'] as ArtistMode[])
@@ -502,12 +506,24 @@ export class MuseumUI {
       });
     });
 
+    const commissionButton = panel.querySelector<HTMLButtonElement>('[data-action="commission"]')!;
+    const artistOptions = panel.querySelector<HTMLElement>('[data-artist-options]')!;
+    const syncResponse = () => {
+      const original = this.selectedStance === 'original';
+      artistOptions.hidden = original;
+      commissionButton.textContent = original ? 'Download original PNG' : 'Begin Live Painting';
+      panel.querySelectorAll<HTMLButtonElement>('[data-stance]').forEach((card) => {
+        const selected = card.dataset.stance === this.selectedStance;
+        card.classList.toggle('selected', selected);
+        card.setAttribute('aria-pressed', String(selected));
+      });
+    };
+    syncResponse();
+
     panel.querySelectorAll<HTMLButtonElement>('[data-stance]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.selectedStance = btn.dataset.stance as InterpretationStance;
-        panel
-          .querySelectorAll('[data-stance]')
-          .forEach((c) => c.classList.toggle('selected', c === btn));
+        this.selectedStance = btn.dataset.stance as typeof this.selectedStance;
+        syncResponse();
       });
     });
 
@@ -538,6 +554,13 @@ export class MuseumUI {
         return;
       }
       const desc = titleInput.value.trim();
+      if (this.selectedStance === 'original') {
+        const download = document.createElement('a');
+        download.href = this.activeSketchPad.toDataUrl();
+        download.download = (desc || 'Second Hand original') + '.png';
+        download.click();
+        return;
+      }
       const sketch: VisitorSketch = {
         strokes,
         title: desc || 'Untitled Studio Study',

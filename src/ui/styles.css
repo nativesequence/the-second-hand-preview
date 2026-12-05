@@ -580,6 +580,10 @@ body,
   margin-top: 2px;
 }
 
+.artist-cards:has([data-stance]) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .artist-cards {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
