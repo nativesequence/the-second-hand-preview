@@ -376,7 +376,7 @@ export class MuseumUI {
           <span class="field-label">How Should The Artist Respond?</span>
           <div class="artist-cards">
             <button class="artist-card ${this.selectedStance === 'original' ? 'selected' : ''}" data-stance="original">
-              <span class="artist-card-name">Keep original</span>
+              <span class="artist-card-name">Original</span>
               <span class="artist-card-med">Save my drawing as a PNG</span>
             </button>
             <button class="artist-card ${this.selectedStance === 'refine' ? 'selected' : ''}" data-stance="refine">
@@ -656,6 +656,8 @@ export class MuseumUI {
         <button class="btn btn-mono" data-action="close">View Canvas</button>
       </div>
 
+      <button type="button" class="btn btn-primary" data-action="new-sketch">New painting</button>
+
       <div class="section-block" style="border-top:none;padding-top:0;">
         <p class="exhibition-question">“When another intelligence brings your imagination to life, whose art is it?”</p>
         <span class="field-label">Co-Signature Ritual</span>
@@ -758,6 +760,7 @@ export class MuseumUI {
     const sigCanvas = panel.querySelector('#visitor-sig-canvas') as HTMLCanvasElement;
     this.setupSignatureCanvas(sigCanvas);
 
+    panel.querySelector('[data-action="new-sketch"]')?.addEventListener('click', () => this.openSketchDrawer());
     panel.querySelector('[data-action="close"]')?.addEventListener('click', () => this.closeDrawer());
 
     panel.querySelectorAll<HTMLButtonElement>('[data-cosig]').forEach((btn) => {
