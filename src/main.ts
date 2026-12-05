@@ -137,6 +137,12 @@ class SecondHandExhibition {
           this.worldVersions.clear();
           void this.startCommission(sketch, mode);
         },
+        onPreviewMode: (mode) => {
+          this.activeMode = mode;
+          this.studio.applyArtistAtmosphere(mode, this.paintEngine);
+          this.rig.applyArtistAppearance(mode);
+          this.ui.setState({ mode });
+        },
         onWatchShowcase: () => {
           this.isArrivalDemo = false;
           this.worldVersions.clear();
@@ -238,11 +244,12 @@ class SecondHandExhibition {
     this.archivedCurrentCommission = false;
     this.activeCoSignature = 'together';
 
-    // Reset canvas & atmosphere for the selected artist mind
+    // Reset canvas, 3D artist appearance & room atmosphere for the selected artist mind
     this.paintEngine.reset(mode);
     this.paintEngine.setXrayMix(0);
     this.studio.resetPaletteMixingWell();
     this.studio.applyArtistAtmosphere(mode, this.paintEngine);
+    this.rig.applyArtistAppearance(mode);
     this.studio.setRevealFraming(false);
 
     // Pin visitor's actual sketch onto the 3D reference easel AND upload transparent overlay for Provenance X-Ray!

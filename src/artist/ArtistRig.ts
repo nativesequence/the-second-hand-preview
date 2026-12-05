@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ToolKind } from '../types';
+import type { ArtistMode, ToolKind } from '../types';
 import { solveTwoBoneIK } from './ikSolver';
 
 /**
@@ -21,8 +21,11 @@ export interface AvatarRigAnchors {
 }
 
 /**
- * Sculptural museum-grade articulated atelier lay-figure & painting hand/arm
- * rendered in turned satin beechwood, matte alabaster-porcelain joints, and brushed brass armatures.
+ * Sculptural museum-grade articulated atelier lay-figure & painting hand/arm.
+ * Transforms its craft materiality per artist mind:
+ *  - The Painter: turned satin beechwood, alabaster porcelain, antique brass
+ *  - The Calligrapher: ebonized charred cedar lacquer, celadon ceramic, vermilion lacquer
+ *  - The Machine: brushed satin aluminum/titanium, obsidian carbon joints, Prussian cobalt steel
  */
 export class ArtistRig {
   public readonly anchors: AvatarRigAnchors;
@@ -35,6 +38,13 @@ export class ArtistRig {
   private bristleTipMaterials: THREE.MeshStandardMaterial[] = [];
   private bristleMeshes: THREE.Mesh[] = [];
   private handFingersGroup: THREE.Group;
+
+  // Shared figure materials updated dynamically per artist mind
+  private woodTex: THREE.CanvasTexture;
+  private bodyMat: THREE.MeshStandardMaterial;
+  private baseMat: THREE.MeshStandardMaterial;
+  private jointMat: THREE.MeshStandardMaterial;
+  private accentMat: THREE.MeshStandardMaterial;
 
   private baseRootPos = new THREE.Vector3(0.42, 0.0, 0.34);
   private currentRootPos = new THREE.Vector3(0.42, 0.0, 0.34);
@@ -85,17 +95,17 @@ export class ArtistRig {
     lookTarget.name = 'lookTarget';
     lookTarget.position.set(-0.22, 1.38, -0.22);
 
-    // Crafted museum materials: satin beechwood, matte alabaster porcelain, brushed brass
-    const woodTex = this.createTurnedWoodTexture();
+    // Crafted museum materials: updated per artist mind in applyArtistAppearance()
+    this.woodTex = this.createTurnedWoodTexture();
     const beechMat = new THREE.MeshStandardMaterial({
       color: '#cfa97c',
-      map: woodTex,
+      map: this.woodTex,
       roughness: 0.44,
       metalness: 0.03,
     });
     const darkWalnutMat = new THREE.MeshStandardMaterial({
       color: '#5a3b26',
-      map: woodTex,
+      map: this.woodTex,
       roughness: 0.48,
       metalness: 0.04,
     });
@@ -109,6 +119,10 @@ export class ArtistRig {
       roughness: 0.28,
       metalness: 0.86,
     });
+    this.bodyMat = beechMat;
+    this.baseMat = darkWalnutMat;
+    this.jointMat = porcelainMat;
+    this.accentMat = brassMat;
 
     // Sculptural atelier stand / weighted pedestal base + articulated lower torso support
     const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.20, 0.042, 32), darkWalnutMat);
@@ -520,6 +534,62 @@ export class ArtistRig {
     (Object.keys(this.toolMeshes) as ToolKind[]).forEach((k) => {
       this.toolMeshes[k].visible = k === tool;
     });
+  }
+
+  /**
+   * Transforms the 3D artist figure's materiality and active tool to match the chosen artist mind.
+   */
+  public applyArtistAppearance(mode: ArtistMode): void {
+    if (mode === 'calligrapher') {
+      // Ebonized charred hinoki wood, celadon ceramic joints, vermilion cinnabar lacquer accents
+      this.bodyMat.color.set('#382e29');
+      this.bodyMat.map = this.woodTex;
+      this.bodyMat.roughness = 0.32;
+      this.bodyMat.metalness = 0.05;
+      this.baseMat.color.set('#221d1a');
+      this.baseMat.map = this.woodTex;
+      this.jointMat.color.set('#dce2d7');
+      this.jointMat.roughness = 0.28;
+      this.jointMat.metalness = 0.04;
+      this.accentMat.color.set('#a83228');
+      this.accentMat.roughness = 0.34;
+      this.accentMat.metalness = 0.28;
+      this.setTool('bamboo');
+    } else if (mode === 'machine') {
+      // Precision brushed satin titanium/aluminum, matte obsidian carbon joints, Prussian cobalt steel
+      this.bodyMat.color.set('#bcc4ce');
+      this.bodyMat.map = null;
+      this.bodyMat.roughness = 0.24;
+      this.bodyMat.metalness = 0.68;
+      this.baseMat.color.set('#38404c');
+      this.baseMat.map = null;
+      this.jointMat.color.set('#22262e');
+      this.jointMat.roughness = 0.42;
+      this.jointMat.metalness = 0.22;
+      this.accentMat.color.set('#2e62a8');
+      this.accentMat.roughness = 0.24;
+      this.accentMat.metalness = 0.78;
+      this.setTool('silverpoint');
+    } else {
+      // Classic turned warm beechwood, alabaster porcelain joints, antique brushed brass
+      this.bodyMat.color.set('#cfa97c');
+      this.bodyMat.map = this.woodTex;
+      this.bodyMat.roughness = 0.44;
+      this.bodyMat.metalness = 0.03;
+      this.baseMat.color.set('#5a3b26');
+      this.baseMat.map = this.woodTex;
+      this.jointMat.color.set('#ede7dc');
+      this.jointMat.roughness = 0.34;
+      this.jointMat.metalness = 0.04;
+      this.accentMat.color.set('#c29e58');
+      this.accentMat.roughness = 0.28;
+      this.accentMat.metalness = 0.86;
+      this.setTool('filbert');
+    }
+    this.bodyMat.needsUpdate = true;
+    this.baseMat.needsUpdate = true;
+    this.jointMat.needsUpdate = true;
+    this.accentMat.needsUpdate = true;
   }
 
   public setLoadedPigment(rgb: [number, number, number], paintLoad: number): void {

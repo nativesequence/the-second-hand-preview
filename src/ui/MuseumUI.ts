@@ -16,6 +16,7 @@ import { SketchPad } from './SketchPad';
 
 export interface UIHandlers {
   onCommission: (sketch: VisitorSketch, mode: ArtistMode) => void;
+  onPreviewMode: (mode: ArtistMode) => void;
   onWatchShowcase: () => void;
   onAddMidSessionMarks: (newStrokes: SketchStroke[]) => void;
   onCameraPreset: (preset: CameraPreset) => void;
@@ -397,11 +398,18 @@ export class MuseumUI {
                 (m) => `
               <button class="artist-card ${this.selectedMode === m ? 'selected' : ''}" data-mode="${m}">
                 <span class="artist-card-name">${ARTIST_META[m].name.replace('The ', '')}</span>
-                <span class="artist-card-med">${m === 'painter' ? 'Oil Impasto' : m === 'calligrapher' ? 'Sumi Ink' : 'Draftsman'}</span>
+                <span class="artist-card-med">${m === 'painter' ? 'Oil Atelier' : m === 'calligrapher' ? 'Ink Pavilion' : 'Drafting Lab'}</span>
               </button>
             `
               )
               .join('')}
+          </div>
+          <div id="artist-room-caption" style="font-size:11.5px;color:var(--ink-muted);margin-top:6px;line-height:1.35;">
+            ${this.selectedMode === 'painter'
+              ? 'Sunlit beechwood oil atelier · warm impasto brushwork on Belgian linen.'
+              : this.selectedMode === 'calligrapher'
+              ? 'Kyoto shoji & cedar ink pavilion · ebonized master with bamboo Sumi wash on Xuan paper.'
+              : 'Bauhaus blueprint drafting studio · brushed-titanium draftsman with silverpoint & Prussian wash.'}
           </div>
         </div>
 
@@ -440,6 +448,7 @@ export class MuseumUI {
     const optionsEl = panel.querySelector('#sketch-options-section') as HTMLElement;
     const scrollCallout = panel.querySelector('#scroll-options-callout') as HTMLButtonElement | null;
     const scrollCalloutText = panel.querySelector('#scroll-callout-text') as HTMLElement | null;
+    const roomCaption = panel.querySelector('#artist-room-caption') as HTMLElement | null;
 
     const syncScrollCalloutVisibility = () => {
       if (!scrollCallout) return;
@@ -504,10 +513,20 @@ export class MuseumUI {
 
     panel.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.selectedMode = btn.dataset.mode as ArtistMode;
+        const nextMode = btn.dataset.mode as ArtistMode;
+        this.selectedMode = nextMode;
         panel
           .querySelectorAll('[data-mode]')
           .forEach((c) => c.classList.toggle('selected', c === btn));
+        if (roomCaption) {
+          roomCaption.textContent =
+            nextMode === 'painter'
+              ? 'Sunlit beechwood oil atelier · warm impasto brushwork on Belgian linen.'
+              : nextMode === 'calligrapher'
+              ? 'Kyoto shoji & cedar ink pavilion · ebonized master with bamboo Sumi wash on Xuan paper.'
+              : 'Bauhaus blueprint drafting studio · brushed-titanium draftsman with silverpoint & Prussian wash.';
+        }
+        this.handlers.onPreviewMode(nextMode);
       });
     });
 

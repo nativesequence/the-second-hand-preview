@@ -61,7 +61,7 @@ export class StudioScene {
   private draftingDividersMesh: THREE.Group;
   private pigmentMoundsGroup: THREE.Group;
 
-  // Lighting & atmosphere
+  // Lighting, room materiality & per-artist architectural backdrops
   private sunLight: THREE.DirectionalLight;
   private fillLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
@@ -70,6 +70,15 @@ export class StudioScene {
   private dustPositions: Float32Array;
   private dustSpeeds: Float32Array;
   private windowPaneMat: THREE.MeshBasicMaterial;
+  private floorMat!: THREE.MeshStandardMaterial;
+  private wallMat!: THREE.MeshStandardMaterial;
+  private trimMat!: THREE.MeshStandardMaterial;
+  private beamMat!: THREE.MeshBasicMaterial;
+  private easelWoodMat!: THREE.MeshStandardMaterial;
+  private easelDarkMat!: THREE.MeshStandardMaterial;
+  private painterRoomGroup = new THREE.Group();
+  private calligrapherRoomGroup = new THREE.Group();
+  private machineRoomGroup = new THREE.Group();
 
   // Camera transition state
   private activePreset: CameraPreset = 'studio';
@@ -230,19 +239,21 @@ export class StudioScene {
   }
 
   private buildStudioArchitecture(): void {
-    // Aged oak plank floor
+    // Aged oak plank floor (dynamically tinted per room)
     const floorTex = this.createOakFloorTexture();
     const floorMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
       map: floorTex,
       roughness: 0.64,
       metalness: 0.04,
     });
+    this.floorMat = floorMat;
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(8.0, 8.0), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.scene.add(floor);
 
-    // Lime-plaster walls
+    // Lime-plaster walls (dynamically tinted per room)
     const plasterTex = this.createLimePlasterTexture();
     const wallMat = new THREE.MeshStandardMaterial({
       color: '#e5ddd0',
@@ -250,6 +261,7 @@ export class StudioScene {
       roughness: 0.90,
       metalness: 0.01,
     });
+    this.wallMat = wallMat;
 
     const backWall = new THREE.Mesh(new THREE.PlaneGeometry(8.0, 4.8), wallMat);
     backWall.position.set(0, 2.4, -1.55);
@@ -264,6 +276,7 @@ export class StudioScene {
 
     // Architectural wooden baseboard moulding along back wall
     const trimMat = new THREE.MeshStandardMaterial({ color: '#6b4f39', roughness: 0.58 });
+    this.trimMat = trimMat;
     const baseboard = new THREE.Mesh(new THREE.BoxGeometry(8.0, 0.14, 0.04), trimMat);
     baseboard.position.set(0, 0.07, -1.53);
     baseboard.receiveShadow = true;
@@ -326,6 +339,7 @@ export class StudioScene {
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
     });
+    this.beamMat = beamMat;
     for (let i = 0; i < 3; i++) {
       const beam = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.85), beamMat);
       beam.position.set(-0.65 + i * 0.22, 1.55 - i * 0.12, -0.35 + i * 0.34);
@@ -334,7 +348,9 @@ export class StudioScene {
       this.lightShaftGroup.add(beam);
     }
 
-    // Quiet architectural studio background props: two primed canvases leaning gently against the far back wall
+    // =========================================================================
+    // ROOM 1: THE PAINTER — Parisian Sunlit Oil Atelier (leaning spare canvases)
+    // =========================================================================
     const spareLinenMat = new THREE.MeshStandardMaterial({ color: '#ede6d8', roughness: 0.88 });
     const stretcherWood = new THREE.MeshStandardMaterial({ color: '#b48a5c', roughness: 0.62 });
     const leaning1 = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.86, 0.032), [
@@ -344,7 +360,7 @@ export class StudioScene {
     leaning1.rotation.set(-0.14, 0.12, 0);
     leaning1.castShadow = true;
     leaning1.receiveShadow = true;
-    this.scene.add(leaning1);
+    this.painterRoomGroup.add(leaning1);
 
     const leaning2 = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.68, 0.028), [
       stretcherWood, stretcherWood, stretcherWood, stretcherWood, spareLinenMat, stretcherWood,
@@ -352,7 +368,169 @@ export class StudioScene {
     leaning2.position.set(-1.26, 0.34, -1.34);
     leaning2.rotation.set(-0.17, 0.22, 0);
     leaning2.castShadow = true;
-    this.scene.add(leaning2);
+    this.painterRoomGroup.add(leaning2);
+    this.scene.add(this.painterRoomGroup);
+
+    // =========================================================================
+    // ROOM 2: THE CALLIGRAPHER — Kyoto Shoji Lattice & Kakejiku Ink Pavilion
+    // =========================================================================
+    const cedarMat = new THREE.MeshStandardMaterial({ color: '#3b2e25', roughness: 0.56 });
+    const washiMat = new THREE.MeshStandardMaterial({
+      color: '#f3efe3',
+      emissive: '#dfd8c4',
+      emissiveIntensity: 0.18,
+      roughness: 0.92,
+    });
+    const shojiW = 3.2;
+    const shojiH = 2.45;
+    const shojiPanel = new THREE.Mesh(new THREE.PlaneGeometry(shojiW, shojiH), washiMat);
+    shojiPanel.position.set(0.15, 1.38, -1.50);
+    shojiPanel.receiveShadow = true;
+    this.calligrapherRoomGroup.add(shojiPanel);
+
+    // Outer cedar frame + fine kumiko wooden lattice grid
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(shojiW + 0.08, 0.055, 0.045), cedarMat);
+    topRail.position.set(0.15, 1.38 + shojiH / 2, -1.49);
+    this.calligrapherRoomGroup.add(topRail);
+    const botRail = topRail.clone();
+    botRail.position.y = 1.38 - shojiH / 2;
+    this.calligrapherRoomGroup.add(botRail);
+
+    for (let i = 0; i <= 8; i++) {
+      const x = 0.15 - shojiW / 2 + (i / 8) * shojiW;
+      const thick = i === 0 || i === 4 || i === 8 ? 0.042 : 0.016;
+      const vBar = new THREE.Mesh(new THREE.BoxGeometry(thick, shojiH, 0.028), cedarMat);
+      vBar.position.set(x, 1.38, -1.49);
+      this.calligrapherRoomGroup.add(vBar);
+    }
+    for (let j = 1; j < 6; j++) {
+      const y = 1.38 - shojiH / 2 + (j / 6) * shojiH;
+      const hBar = new THREE.Mesh(new THREE.BoxGeometry(shojiW, 0.016, 0.024), cedarMat);
+      hBar.position.set(0.15, y, -1.49);
+      this.calligrapherRoomGroup.add(hBar);
+    }
+
+    // Hanging Kakejiku silk scroll + vermilion seal accent on left backdrop
+    const scrollSilkMat = new THREE.MeshStandardMaterial({ color: '#6b6f63', roughness: 0.86 });
+    const scrollMount = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.24, 0.014), scrollSilkMat);
+    scrollMount.position.set(-1.35, 1.62, -1.48);
+    this.calligrapherRoomGroup.add(scrollMount);
+    const scrollPaper = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.88), washiMat);
+    scrollPaper.position.set(-1.35, 1.64, -1.47);
+    this.calligrapherRoomGroup.add(scrollPaper);
+    const scrollRodTop = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.48, 12), cedarMat);
+    scrollRodTop.rotation.z = Math.PI / 2;
+    scrollRodTop.position.set(-1.35, 2.24, -1.47);
+    this.calligrapherRoomGroup.add(scrollRodTop);
+    const scrollRodBot = scrollRodTop.clone();
+    scrollRodBot.position.y = 1.0;
+    this.calligrapherRoomGroup.add(scrollRodBot);
+    const cinnabarSeal = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.052, 0.052),
+      new THREE.MeshBasicMaterial({ color: '#b43528' })
+    );
+    cinnabarSeal.position.set(-1.42, 1.32, -1.468);
+    this.calligrapherRoomGroup.add(cinnabarSeal);
+
+    this.calligrapherRoomGroup.visible = false;
+    this.scene.add(this.calligrapherRoomGroup);
+
+    // =========================================================================
+    // ROOM 3: THE MACHINE — Bauhaus Blueprint & Architectural Drafting Lab
+    // =========================================================================
+    const blueprintTex = this.createBlueprintWallTexture();
+    const blueprintMat = new THREE.MeshStandardMaterial({
+      map: blueprintTex,
+      roughness: 0.72,
+      metalness: 0.05,
+    });
+    const aluMat = new THREE.MeshStandardMaterial({
+      color: '#aeb7c2',
+      roughness: 0.28,
+      metalness: 0.78,
+    });
+    const bpW = 2.65;
+    const bpH = 1.62;
+    const bpBoard = new THREE.Mesh(new THREE.PlaneGeometry(bpW, bpH), blueprintMat);
+    bpBoard.position.set(0.16, 1.62, -1.50);
+    this.machineRoomGroup.add(bpBoard);
+
+    const frameT = 0.032;
+    const topF = new THREE.Mesh(new THREE.BoxGeometry(bpW + frameT * 2, frameT, 0.036), aluMat);
+    topF.position.set(0.16, 1.62 + bpH / 2 + frameT / 2, -1.495);
+    this.machineRoomGroup.add(topF);
+    const botF = topF.clone();
+    botF.position.y = 1.62 - bpH / 2 - frameT / 2;
+    this.machineRoomGroup.add(botF);
+    const leftF = new THREE.Mesh(new THREE.BoxGeometry(frameT, bpH, 0.036), aluMat);
+    leftF.position.set(0.16 - bpW / 2 - frameT / 2, 1.62, -1.495);
+    this.machineRoomGroup.add(leftF);
+    const rightF = leftF.clone();
+    rightF.position.x = 0.16 + bpW / 2 + frameT / 2;
+    this.machineRoomGroup.add(rightF);
+
+    // Sleek architectural horizontal datum rail across the back wall
+    const datumRail = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.022, 0.024), aluMat);
+    datumRail.position.set(0, 0.72, -1.52);
+    this.machineRoomGroup.add(datumRail);
+
+    this.machineRoomGroup.visible = false;
+    this.scene.add(this.machineRoomGroup);
+  }
+
+  private createBlueprintWallTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 320;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#1b3559';
+      ctx.fillRect(0, 0, 512, 320);
+      // Technical drafting grid
+      ctx.strokeStyle = 'rgba(182, 212, 248, 0.16)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= 512; x += 16) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, 320);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= 320; y += 16) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(512, y);
+        ctx.stroke();
+      }
+      // Architectural compass circles, golden-ratio rectangles & sightlines
+      ctx.strokeStyle = 'rgba(225, 240, 255, 0.42)';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(24, 24, 464, 272);
+      ctx.beginPath();
+      ctx.arc(165, 160, 86, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(348, 160, 62, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(24, 160);
+      ctx.lineTo(488, 160);
+      ctx.moveTo(165, 24);
+      ctx.lineTo(165, 296);
+      ctx.moveTo(348, 24);
+      ctx.lineTo(348, 296);
+      ctx.stroke();
+      // Subtle isometric elevation lines
+      ctx.strokeStyle = 'rgba(225, 240, 255, 0.28)';
+      ctx.beginPath();
+      ctx.moveTo(79, 246);
+      ctx.lineTo(251, 74);
+      ctx.moveTo(286, 222);
+      ctx.lineTo(410, 98);
+      ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   private buildHeroEasel(canvasMaterial: THREE.Material): THREE.Mesh {
@@ -365,6 +543,8 @@ export class StudioScene {
       color: '#9b7146',
       roughness: 0.58,
     });
+    this.easelWoodMat = beechMat;
+    this.easelDarkMat = darkBeechMat;
     const brassMat = new THREE.MeshStandardMaterial({
       color: '#c49d56',
       roughness: 0.28,
@@ -796,10 +976,21 @@ export class StudioScene {
   }
 
   public applyArtistAtmosphere(mode: ArtistMode, paintEngine: PaintEngine): void {
+    this.painterRoomGroup.visible = mode === 'painter';
+    this.calligrapherRoomGroup.visible = mode === 'calligrapher';
+    this.machineRoomGroup.visible = mode === 'machine';
+
     if (mode === 'painter') {
-      // Warm late-morning ochre north light
+      // Sunlit Parisian Oil Atelier: warm ochre lime plaster, honey oak, beechwood easel
       this.scene.background = new THREE.Color('#cfc6b8');
       if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set('#d4cbbe');
+      this.wallMat.color.set('#e5ddd0');
+      this.floorMat.color.set('#ffffff');
+      this.trimMat.color.set('#6b4f39');
+      this.easelWoodMat.color.set('#be915f');
+      this.easelWoodMat.metalness = 0.03;
+      this.easelDarkMat.color.set('#9b7146');
+      this.beamMat.color.set('#fff1cc');
       this.sunLight.color.set('#fff0d1');
       this.sunLight.intensity = 2.45;
       this.sunLight.position.set(-3.2, 2.55, 1.55);
@@ -821,17 +1012,24 @@ export class StudioScene {
         new THREE.Color('#eae0d0').multiplyScalar(0.56)
       );
     } else if (mode === 'calligrapher') {
-      // Quiet cool raking shadow, contemplative paper studio
-      this.scene.background = new THREE.Color('#c8c9c4');
-      if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set('#cbcce0').lerp(new THREE.Color('#cacbc5'), 0.85);
-      this.sunLight.color.set('#eef2f6');
-      this.sunLight.intensity = 2.15;
+      // Kyoto Shoji & Cedar Ink Pavilion: hushed celadon-stone walls, dark smoked cedar, shoji screen
+      this.scene.background = new THREE.Color('#bcc2b6');
+      if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set('#c4c9be');
+      this.wallMat.color.set('#cdd3c6');
+      this.floorMat.color.set('#6a5a4a');
+      this.trimMat.color.set('#2b221c');
+      this.easelWoodMat.color.set('#46382e');
+      this.easelWoodMat.metalness = 0.05;
+      this.easelDarkMat.color.set('#2c221c');
+      this.beamMat.color.set('#e6f2ec');
+      this.sunLight.color.set('#eef4f0');
+      this.sunLight.intensity = 2.20;
       this.sunLight.position.set(-2.6, 2.9, 1.8);
-      this.fillLight.color.set('#dde3ea');
+      this.fillLight.color.set('#dce5e1');
       this.fillLight.intensity = 0.85;
-      this.hemiLight.color.set('#eef0ec');
-      this.hemiLight.groundColor.set('#6b6a64');
-      this.windowPaneMat.color.set('#f2f5f7');
+      this.hemiLight.color.set('#eef2ec');
+      this.hemiLight.groundColor.set('#58544b');
+      this.windowPaneMat.color.set('#f2f6f3');
       this.lightShaftGroup.visible = true;
       this.pigmentMoundsGroup.visible = false;
       this.inkstoneMesh.visible = true;
@@ -839,23 +1037,30 @@ export class StudioScene {
 
       paintEngine.setLighting(
         this.sunLight.position.clone().normalize(),
-        new THREE.Color('#f4f6f8').multiplyScalar(1.12),
+        new THREE.Color('#f4f7f5').multiplyScalar(1.12),
         this.fillLight.position.clone().normalize(),
-        new THREE.Color('#d7e0eb').multiplyScalar(0.62),
-        new THREE.Color('#e8e6df').multiplyScalar(0.60)
+        new THREE.Color('#d7e3df').multiplyScalar(0.62),
+        new THREE.Color('#e6e8e0').multiplyScalar(0.60)
       );
     } else {
-      // The Machine: crisp museum north-light architectural studio
-      this.scene.background = new THREE.Color('#cdd2d8');
-      if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set('#d2d7dc');
-      this.sunLight.color.set('#f5f8ff');
-      this.sunLight.intensity = 2.30;
+      // The Machine: Bauhaus Architectural Blueprint Drafting Studio — cool slate walls, pale stone floor, steel easel
+      this.scene.background = new THREE.Color('#b6c3d2');
+      if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set('#bcc8d6');
+      this.wallMat.color.set('#c0ccd9');
+      this.floorMat.color.set('#b4bec8');
+      this.trimMat.color.set('#2c3542');
+      this.easelWoodMat.color.set('#3d4654');
+      this.easelWoodMat.metalness = 0.42;
+      this.easelDarkMat.color.set('#272e38');
+      this.beamMat.color.set('#d2e6ff');
+      this.sunLight.color.set('#f2f7ff');
+      this.sunLight.intensity = 2.35;
       this.sunLight.position.set(-3.0, 2.75, 1.85);
-      this.fillLight.color.set('#c4d8f5');
-      this.fillLight.intensity = 0.92;
-      this.hemiLight.color.set('#f2f6fc');
-      this.hemiLight.groundColor.set('#6f747d');
-      this.windowPaneMat.color.set('#f4f8ff');
+      this.fillLight.color.set('#b8d2f7');
+      this.fillLight.intensity = 0.94;
+      this.hemiLight.color.set('#eff5fc');
+      this.hemiLight.groundColor.set('#636d7a');
+      this.windowPaneMat.color.set('#f2f7ff');
       this.lightShaftGroup.visible = true;
       this.pigmentMoundsGroup.visible = true;
       this.inkstoneMesh.visible = false;
