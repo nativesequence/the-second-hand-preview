@@ -15,7 +15,7 @@ const CAMERA_PRESETS: Record<CameraPreset, CameraPose> = {
     target: new THREE.Vector3(-0.02, 1.26, -0.14),
   },
   overShoulder: {
-    position: new THREE.Vector3(0.24, 1.56, 0.72),
+    position: new THREE.Vector3(0.04, 1.56, 0.86),
     target: new THREE.Vector3(-0.22, 1.35, -0.22),
   },
   macro: {
@@ -23,8 +23,8 @@ const CAMERA_PRESETS: Record<CameraPreset, CameraPose> = {
     target: new THREE.Vector3(-0.22, 1.37, -0.24),
   },
   palette: {
-    position: new THREE.Vector3(0.92, 1.24, 0.80),
-    target: new THREE.Vector3(0.82, 0.88, 0.14),
+    position: new THREE.Vector3(1.12, 1.28, 0.88),
+    target: new THREE.Vector3(0.82, 0.92, 0.14),
   },
   reveal: {
     position: new THREE.Vector3(-0.04, 1.37, 1.32),

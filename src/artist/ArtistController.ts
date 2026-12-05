@@ -336,11 +336,11 @@ export class ArtistController {
       case 'idle': {
         this.currentPressure = 0;
         this.currentTip.set(
-          0.32 + Math.sin(time * 0.7) * 0.015,
-          1.12 + Math.cos(time * 0.9) * 0.012,
-          0.16
+          0.34 + Math.sin(time * 0.7) * 0.014,
+          1.16 + Math.cos(time * 0.9) * 0.010,
+          0.02
         );
-        this.targetShaftDir.set(0.25, 0.52, 0.80).normalize();
+        this.targetShaftDir.set(0.35, 0.35, 0.87).normalize();
         const lookAtSketch = Math.sin(time * 0.35) > 0.45;
         if (lookAtSketch) {
           this.targetGaze.copy(this.studio.sketchWorldCenter);
@@ -554,11 +554,11 @@ export class ArtistController {
       case 'complete': {
         this.currentPressure = 0;
         this.currentTip.set(
-          0.58 + Math.sin(time * 0.65) * 0.012,
-          1.06 + Math.cos(time * 0.85) * 0.01,
-          0.38
+          0.56 + Math.sin(time * 0.65) * 0.012,
+          1.08 + Math.cos(time * 0.85) * 0.01,
+          0.26
         );
-        this.targetShaftDir.set(0.26, 0.62, 0.74).normalize();
+        this.targetShaftDir.set(0.32, 0.56, 0.76).normalize();
         this.studio.canvasUvToWorld(0.5, 0.52, 0, this.targetGaze);
         break;
       }
@@ -573,7 +573,7 @@ export class ArtistController {
     this.stateTimer = 0;
     this.stateDuration = 1.15;
     this.audio.playFloorboardCreak();
-    this.beginTrajectoryTo(new THREE.Vector3(0.24, 1.24, 0.14), 0.75);
+    this.beginTrajectoryTo(new THREE.Vector3(0.24, 1.24, 0.02), 0.75);
   }
 
   private advanceToNextStroke(): void {
@@ -691,7 +691,7 @@ export class ArtistController {
     this.stateTimer = 0;
     this.stateDuration = duration;
     this.audio.playFloorboardCreak();
-    this.beginTrajectoryTo(new THREE.Vector3(0.46, 1.10, 0.32), duration * 0.8);
+    this.beginTrajectoryTo(new THREE.Vector3(0.46, 1.12, 0.14), duration * 0.8);
   }
 
   private enterComplete(): void {

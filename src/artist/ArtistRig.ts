@@ -26,9 +26,9 @@ export interface AvatarRigAnchors {
  */
 export class ArtistRig {
   public readonly anchors: AvatarRigAnchors;
-  public readonly upperArmLength = 0.37;
-  public readonly forearmLength = 0.34;
-  public readonly toolGripToTip = 0.26;
+  public readonly upperArmLength = 0.41;
+  public readonly forearmLength = 0.39;
+  public readonly toolGripToTip = 0.28;
 
   private activeTool: ToolKind = 'filbert';
   private toolMeshes: Record<ToolKind, THREE.Group>;
@@ -36,14 +36,19 @@ export class ArtistRig {
   private bristleMeshes: THREE.Mesh[] = [];
   private handFingersGroup: THREE.Group;
 
-  private baseRootPos = new THREE.Vector3(0.45, 0.0, 0.32);
-  private currentRootPos = new THREE.Vector3(0.45, 0.0, 0.32);
+  private baseRootPos = new THREE.Vector3(0.42, 0.0, 0.34);
+  private currentRootPos = new THREE.Vector3(0.42, 0.0, 0.34);
   private currentStepBack = 0;
   private currentLeanX = 0;
+  private currentLeanZ = 0;
+  private currentTorsoYaw = 0;
+  private baseRootYaw = -2.38; // Natural 3/4 painter stance facing canvas; right arm cleanly beside palette!
 
   // Scratch vectors for zero-GC per-frame IK
   private _shoulderWorld = new THREE.Vector3();
   private _poleWorld = new THREE.Vector3();
+  private _desiredPoleWorld = new THREE.Vector3();
+  private _smoothedPoleInitialized = false;
   private _elbowWorld = new THREE.Vector3();
   private _clampedWristWorld = new THREE.Vector3();
   private _upperQuat = new THREE.Quaternion();
@@ -55,7 +60,14 @@ export class ArtistRig {
   private _smoothedHeadQuat = new THREE.Quaternion();
   private _shaftDir = new THREE.Vector3();
   private _wristTarget = new THREE.Vector3();
+  private _localWrist = new THREE.Vector3();
+  private _localElbow = new THREE.Vector3();
+  private _localPole = new THREE.Vector3();
   private _toolWorldQuat = new THREE.Quaternion();
+  private _wristMat = new THREE.Matrix4();
+  private _wristX = new THREE.Vector3();
+  private _wristZ = new THREE.Vector3();
+  private _forearmDir = new THREE.Vector3();
   private _localUp = new THREE.Vector3(0, 1, 0);
   private _tipActual = new THREE.Vector3();
 
@@ -66,8 +78,8 @@ export class ArtistRig {
     const root = new THREE.Group();
     root.name = 'artist_root';
     root.position.copy(this.baseRootPos);
-    // Open 3/4 sculptural stance: active painting right arm & brush hand clearly visible reaching to the canvas!
-    root.rotation.y = -0.82;
+    // Natural 3/4 painter stance facing the easel: right arm reaches cleanly to both canvas and palette!
+    root.rotation.y = this.baseRootYaw;
 
     const lookTarget = new THREE.Object3D();
     lookTarget.name = 'lookTarget';
@@ -229,7 +241,8 @@ export class ArtistRig {
 
     const shoulderClevisR = new THREE.Mesh(new THREE.TorusGeometry(0.049, 0.006, 10, 20), brassMat);
     shoulderClevisR.rotation.y = Math.PI / 2;
-    shoulderR.add(shoulderClevisR);
+    shoulderClevisR.position.copy(shoulderR.position);
+    torso.add(shoulderClevisR);
 
     // Tapered turned-beechwood upper arm along -Y
     const upperArmMesh = new THREE.Mesh(
@@ -274,38 +287,38 @@ export class ArtistRig {
     const wristBall = new THREE.Mesh(new THREE.SphereGeometry(0.025, 16, 14), porcelainMat);
     wristR.add(wristBall);
 
-    // Sculpted articulated wooden painter's hand gripping the tool!
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.068, 0.024), beechMat);
-    palm.position.set(0, -0.042, 0.008);
+    // Sculpted articulated wooden painter's hand cradling the brush handle cleanly
+    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.060, 0.022), beechMat);
+    palm.position.set(0, -0.036, 0.012);
     palm.castShadow = true;
     wristR.add(palm);
 
     this.handFingersGroup = new THREE.Group();
-    this.handFingersGroup.position.set(0, -0.068, 0.016);
+    this.handFingersGroup.position.set(0, -0.060, 0.014);
     wristR.add(this.handFingersGroup);
 
-    // Four curled wooden fingers + opposing thumb cradling the brush handle
-    const fingerOffsets = [-0.019, -0.006, 0.007, 0.020];
+    // Four curled wooden fingers wrapping naturally around the brush handle (along Y axis at z=0)
+    const fingerOffsets = [-0.016, -0.005, 0.006, 0.017];
     fingerOffsets.forEach((fx, i) => {
-      const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0058, 0.034, 10), beechMat);
-      seg1.position.set(fx, -0.012, 0.012);
-      seg1.rotation.x = -0.68 - i * 0.06;
-      this.handFingersGroup.add(seg1);
-
-      const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.0068, 8, 8), porcelainMat);
-      knuckle.position.set(fx, 0, 0.002);
+      const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.0062, 8, 8), porcelainMat);
+      knuckle.position.set(fx, 0, 0.0);
       this.handFingersGroup.add(knuckle);
 
-      const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0046, 0.028, 10), beechMat);
-      seg2.position.set(fx, -0.022, 0.030);
-      seg2.rotation.x = -1.45 - i * 0.05;
+      const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.0060, 0.0052, 0.026, 10), beechMat);
+      seg1.position.set(fx, -0.010, -0.006);
+      seg1.rotation.x = 0.45 + i * 0.04;
+      this.handFingersGroup.add(seg1);
+
+      const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.0050, 0.0042, 0.022, 10), beechMat);
+      seg2.position.set(fx, -0.020, -0.016);
+      seg2.rotation.x = 1.05 + i * 0.04;
       this.handFingersGroup.add(seg2);
     });
 
-    // Opposing thumb
-    const thumb = new THREE.Mesh(new THREE.CylinderGeometry(0.0072, 0.006, 0.040, 10), beechMat);
-    thumb.position.set(0.026, -0.008, 0.022);
-    thumb.rotation.set(-0.75, 0, 0.52);
+    // Opposing thumb bracing the side of the ferrule/shaft
+    const thumb = new THREE.Mesh(new THREE.CylinderGeometry(0.0068, 0.0056, 0.036, 10), beechMat);
+    thumb.position.set(0.022, -0.008, -0.006);
+    thumb.rotation.set(0.55, 0, 0.35);
     this.handFingersGroup.add(thumb);
 
     // Grip socket centered cleanly on wrist local Y axis:
@@ -541,27 +554,40 @@ export class ArtistRig {
     gazeTargetWorld: THREE.Vector3,
     pressure: number
   ): THREE.Vector3 {
-    // Organic weight shift left/right when reaching across the easel so the elbow always stays comfortably bent
-    const targetLeanX = Math.max(-0.26, Math.min(0.10, (desiredTipWorld.x - 0.04) * 0.34));
-    this.currentLeanX += (targetLeanX - this.currentLeanX) * Math.min(1, dt * 3.2);
+    const safeDt = Math.max(0.001, Math.min(dt, 0.06));
+
+    // Organic weight shift & gentle upper-torso pivot toward the active brush zone
+    // so every corner of the canvas and palette stays within comfortable curved-elbow reach!
+    const targetLeanX = Math.max(-0.22, Math.min(0.10, (desiredTipWorld.x - 0.12) * 0.30));
+    const targetLeanZ = Math.max(-0.10, Math.min(0.05, (desiredTipWorld.z - 0.0) * 0.16));
+    const targetTorsoYaw = Math.max(-0.30, Math.min(0.36, (0.18 - desiredTipWorld.x) * 0.42));
+
+    const leanBlend = Math.min(1, safeDt * 4.2);
+    this.currentLeanX += (targetLeanX - this.currentLeanX) * leanBlend;
+    this.currentLeanZ += (targetLeanZ - this.currentLeanZ) * leanBlend;
+    this.currentTorsoYaw += (targetTorsoYaw - this.currentTorsoYaw) * leanBlend;
+
     this.currentRootPos.set(
       this.baseRootPos.x + this.currentLeanX + this.currentStepBack * 0.14,
       this.baseRootPos.y,
-      this.baseRootPos.z + this.currentStepBack * 0.34
+      this.baseRootPos.z + this.currentLeanZ + this.currentStepBack * 0.34
     );
     this.anchors.root.position.copy(this.currentRootPos);
+    this.anchors.root.rotation.y = this.baseRootYaw;
 
     // 1. Living breathing & subtle atelier weight shift (attenuated in Calm mode)
-    const breathAmp = calm ? 0.002 : 0.008;
+    const breathAmp = calm ? 0.002 : 0.007;
     const breath = Math.sin(time * 1.45) * breathAmp;
-    const sway = calm ? 0 : Math.sin(time * 0.62) * 0.018;
+    const sway = calm ? 0 : Math.sin(time * 0.62) * 0.014;
 
     this.anchors.torso.position.y = 1.08 + breath;
-    this.anchors.torso.rotation.z = sway - this.currentLeanX * 0.14;
-    this.anchors.torso.rotation.x = 0.03 + Math.sin(time * 0.9) * (calm ? 0.003 : 0.012);
+    this.anchors.torso.rotation.y = this.currentTorsoYaw;
+    this.anchors.torso.rotation.z = sway;
+    this.anchors.torso.rotation.x = 0.04 + Math.sin(time * 0.9) * (calm ? 0.003 : 0.010);
 
-    // Subtle counter-balance on left poised arm
-    this.anchors.shoulderL.rotation.x = 0.18 + Math.sin(time * 0.75) * (calm ? 0.01 : 0.04);
+    // Subtle counter-balance on left poised arm (relaxed cleanly clear of torso & easel)
+    this.anchors.shoulderL.rotation.x = 0.16 + Math.sin(time * 0.75) * (calm ? 0.01 : 0.035);
+    this.anchors.shoulderL.rotation.z = 0.18;
 
     // Ensure world matrices reflect root & torso before solving IK
     this.anchors.root.updateMatrixWorld(true);
@@ -575,7 +601,7 @@ export class ArtistRig {
     // Convert world head quaternion into torso-local space
     this.anchors.torso.getWorldQuaternion(this._invParentQuat).invert();
     this._targetHeadQuat.premultiply(this._invParentQuat);
-    this._smoothedHeadQuat.slerp(this._targetHeadQuat, Math.min(1, dt * (calm ? 2.5 : 5.5)));
+    this._smoothedHeadQuat.slerp(this._targetHeadQuat, Math.min(1, safeDt * (calm ? 2.5 : 5.5)));
     this.anchors.head.quaternion.copy(this._smoothedHeadQuat);
 
     // 3. Hard Contact Constraint:
@@ -584,15 +610,58 @@ export class ArtistRig {
     const wristOffsetDist = this.toolGripToTip + 0.065;
     this._wristTarget.copy(desiredTipWorld).addScaledVector(this._shaftDir, wristOffsetDist);
 
-    // Get shoulder world pos and natural elbow pole target (down, right, slightly back)
-    this.anchors.shoulderR.getWorldPosition(this._shoulderWorld);
-    this._poleWorld.set(
-      this._shoulderWorld.x + 0.28,
-      this._shoulderWorld.y - 0.34,
-      this._shoulderWorld.z + 0.30
+    // 4. Hard Torso-Capsule Clearance for Wrist (in torso-local space: +Z = chest forward, -X = right side)
+    this._localWrist.copy(this._wristTarget);
+    this.anchors.torso.worldToLocal(this._localWrist);
+    if (this._localWrist.y > -0.28 && this._localWrist.y < 0.58) {
+      const radialSq = this._localWrist.x * this._localWrist.x + this._localWrist.z * this._localWrist.z;
+      const minWristRadius = 0.24;
+      if (radialSq < minWristRadius * minWristRadius) {
+        if (radialSq < 1e-4) {
+          this._localWrist.x = -0.15;
+          this._localWrist.z = 0.19;
+        } else {
+          const r = Math.sqrt(radialSq);
+          this._localWrist.x = (this._localWrist.x / r) * minWristRadius;
+          this._localWrist.z = Math.max(0.14, (this._localWrist.z / r) * minWristRadius);
+        }
+        this._wristTarget.copy(this._localWrist);
+        this.anchors.torso.localToWorld(this._wristTarget);
+      }
+    }
+
+    // 5. Natural Singularity-Free Adaptive Elbow Pole in torso-local space:
+    // - Painting on canvas (+Z): elbow drops naturally out-right & forward (+Z) so bicep clears chest cleanly!
+    // - Reaching across left of canvas (localWrist.x > -0.10): elbow swings further forward (+Z) in front of chest!
+    // - Dipping at side palette (low localZ): elbow drops naturally DOWN & slightly back beside hip (zero chicken wing!)
+    const paletteBlend = Math.max(0, Math.min(1, (0.18 - this._localWrist.z) / 0.24));
+    const crossBodyBlend = Math.max(0, Math.min(1, (this._localWrist.x + 0.12) / 0.42)) * (1 - paletteBlend);
+
+    const paintPoleX = -0.46 + crossBodyBlend * 0.12;
+    const paintPoleY = -0.18 - crossBodyBlend * 0.06;
+    const paintPoleZ = 0.24 + crossBodyBlend * 0.36;
+
+    const palettePoleX = -0.65;
+    const palettePoleY = -0.32;
+    const palettePoleZ = -0.10;
+
+    this._localPole.set(
+      paintPoleX + (palettePoleX - paintPoleX) * paletteBlend,
+      paintPoleY + (palettePoleY - paintPoleY) * paletteBlend,
+      paintPoleZ + (palettePoleZ - paintPoleZ) * paletteBlend
     );
+    this._desiredPoleWorld.copy(this._localPole);
+    this.anchors.torso.localToWorld(this._desiredPoleWorld);
+
+    if (!this._smoothedPoleInitialized) {
+      this._poleWorld.copy(this._desiredPoleWorld);
+      this._smoothedPoleInitialized = true;
+    } else {
+      this._poleWorld.lerp(this._desiredPoleWorld, Math.min(1, safeDt * 10.0));
+    }
 
     // Solve 2-bone analytical IK
+    this.anchors.shoulderR.getWorldPosition(this._shoulderWorld);
     solveTwoBoneIK(
       this._shoulderWorld,
       this._wristTarget,
@@ -605,6 +674,46 @@ export class ArtistRig {
       this._lowerQuat
     );
 
+    // 6. Hard Torso-Capsule Clearance for Elbow, Upper-Arm Midpoint, and Forearm Midpoint:
+    // Guarantees no segment of the right arm can EVER penetrate the torso cylinder!
+    this._localElbow.copy(this._elbowWorld);
+    this.anchors.torso.worldToLocal(this._localElbow);
+    const midX = (-0.20 + this._localElbow.x) * 0.5;
+    const midZ = (0.0 + this._localElbow.z) * 0.5;
+    const foreMidX = (this._localElbow.x + this._localWrist.x) * 0.5;
+    const foreMidZ = (this._localElbow.z + this._localWrist.z) * 0.5;
+    const elbowRadial = Math.hypot(this._localElbow.x, this._localElbow.z);
+    const midRadial = Math.hypot(midX, midZ);
+    const foreMidRadial = Math.hypot(foreMidX, foreMidZ);
+    const clipsChest =
+      (this._localElbow.y > -0.25 && this._localElbow.y < 0.55 && elbowRadial < 0.26) ||
+      midRadial < 0.185 ||
+      foreMidRadial < 0.185 ||
+      (this._localElbow.x > -0.14 && this._localElbow.z < 0.24);
+
+    if (clipsChest) {
+      // Force pole strongly outward (-X) so perpendicular bend stays strictly outside the torso
+      if (paletteBlend > 0.5) {
+        this._localPole.set(-0.82, -0.22, 0.08);
+      } else {
+        this._localPole.set(-0.56, -0.14, 0.62);
+      }
+      this._desiredPoleWorld.copy(this._localPole);
+      this.anchors.torso.localToWorld(this._desiredPoleWorld);
+      this._poleWorld.copy(this._desiredPoleWorld);
+      solveTwoBoneIK(
+        this._shoulderWorld,
+        this._wristTarget,
+        this._poleWorld,
+        this.upperArmLength,
+        this.forearmLength,
+        this._elbowWorld,
+        this._clampedWristWorld,
+        this._upperQuat,
+        this._lowerQuat
+      );
+    }
+
     // Apply upper arm world orientation in torso-local frame
     this.anchors.torso.getWorldQuaternion(this._invParentQuat).invert();
     this.anchors.shoulderR.quaternion.copy(this._invParentQuat).multiply(this._upperQuat);
@@ -615,15 +724,35 @@ export class ArtistRig {
     this.anchors.elbowR.quaternion.copy(this._invParentQuat).multiply(this._lowerQuat);
     this.anchors.elbowR.updateMatrixWorld(true);
 
-    // Align wrist & tool so local +Y of gripSocket matches shaftDirectionWorld
-    // (which places tool local -Y bristle tip squarely at desiredTipWorld!)
-    this._toolWorldQuat.setFromUnitVectors(this._localUp, this._shaftDir);
+    // 7. Continuous, twist-free wrist & hand basis:
+    // Local +Y aligns strictly with shaftDirectionWorld (placing bristle tip squarely at desiredTipWorld!)
+    // Use forearm direction as stable roll hint so the hand never twists 180° around the brush handle.
+    this._forearmDir.subVectors(this._clampedWristWorld, this._elbowWorld);
+    if (this._forearmDir.lengthSq() < 1e-5) {
+      this._forearmDir.set(-0.7, -0.2, -0.7);
+    }
+    this._forearmDir.normalize();
+
+    // Right-handed basis: Y = shaftDir, X = normalize(cross(Y, forearmRef)), Z = cross(X, Y)
+    this._wristX.crossVectors(this._shaftDir, this._forearmDir);
+    if (this._wristX.lengthSq() < 0.04) {
+      this._wristX.crossVectors(this._shaftDir, this._localUp);
+    }
+    if (this._wristX.lengthSq() < 1e-5) {
+      this._wristX.set(1, 0, 0);
+    } else {
+      this._wristX.normalize();
+    }
+    this._wristZ.crossVectors(this._wristX, this._shaftDir).normalize();
+    this._wristMat.makeBasis(this._wristX, this._shaftDir, this._wristZ);
+    this._toolWorldQuat.setFromRotationMatrix(this._wristMat);
+
     this.anchors.elbowR.getWorldQuaternion(this._invParentQuat).invert();
     this.anchors.wristR.quaternion.copy(this._invParentQuat).multiply(this._toolWorldQuat);
 
     // Pressure-driven bristle splay visual feedback
     const targetSplay = Math.max(0, Math.min(1, pressure)) * 0.26;
-    this.currentSplay += (targetSplay - this.currentSplay) * Math.min(1, dt * 16);
+    this.currentSplay += (targetSplay - this.currentSplay) * Math.min(1, safeDt * 16);
     for (const bm of this.bristleMeshes) {
       bm.scale.x = 1.0 + this.currentSplay;
       bm.scale.y = 1.0 - this.currentSplay * 0.28;

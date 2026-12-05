@@ -70,28 +70,20 @@ export function solveTwoBoneIK(
     .addScaledVector(_dir, upperLen * clampedCos)
     .addScaledVector(_bendDir, upperLen * sinAngle);
 
+  // Exact unit hinge axis perpendicular to the arm plane (_dir is orthogonal to _bendDir -> length is ALWAYS 1.0!)
+  _bendNormal.crossVectors(_dir, _bendDir).normalize();
+  _xAxis.copy(_bendNormal);
+
   // Build stable right-handed (det = +1) twist-free quaternions where local -Y aligns with bone direction
   const negUpper = _upperDir.subVectors(outElbow, shoulderPos).normalize().clone().negate();
-  _bendNormal.crossVectors(_upperDir, _bendDir).normalize();
-  if (_bendNormal.lengthSq() < 1e-5) {
-    outUpperQuat.setFromUnitVectors(_yAxis, _upperDir);
-  } else {
-    _xAxis.copy(_bendNormal);
-    _zAxis.crossVectors(_xAxis, negUpper).normalize();
-    _mat.makeBasis(_xAxis, negUpper, _zAxis);
-    outUpperQuat.setFromRotationMatrix(_mat);
-  }
+  _zAxis.crossVectors(_xAxis, negUpper).normalize();
+  _mat.makeBasis(_xAxis, negUpper, _zAxis);
+  outUpperQuat.setFromRotationMatrix(_mat);
 
   const negLower = _lowerDir.subVectors(outClampedWrist, outElbow).normalize().clone().negate();
-  _bendNormal.crossVectors(_lowerDir, _bendDir).normalize();
-  if (_bendNormal.lengthSq() < 1e-5) {
-    outLowerQuat.setFromUnitVectors(_yAxis, _lowerDir);
-  } else {
-    _xAxis.copy(_bendNormal);
-    _zAxis.crossVectors(_xAxis, negLower).normalize();
-    _mat.makeBasis(_xAxis, negLower, _zAxis);
-    outLowerQuat.setFromRotationMatrix(_mat);
-  }
+  _zAxis.crossVectors(_xAxis, negLower).normalize();
+  _mat.makeBasis(_xAxis, negLower, _zAxis);
+  outLowerQuat.setFromRotationMatrix(_mat);
 }
 
 /**
