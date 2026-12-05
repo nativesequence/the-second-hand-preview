@@ -360,13 +360,85 @@ body,
   position: sticky;
   bottom: 0;
   margin: 4px -18px 0;
-  padding: 12px 18px calc(14px + env(safe-area-inset-bottom, 0px));
-  background: linear-gradient(to top, rgba(244, 241, 234, 0.99) 78%, rgba(244, 241, 234, 0));
+  padding: 10px 18px calc(14px + env(safe-area-inset-bottom, 0px));
+  background: rgba(244, 241, 234, 0.98);
+  box-shadow: 0 -10px 18px rgba(244, 241, 234, 0.92);
   border-top: 1px solid var(--ink-faint);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   z-index: 5;
+}
+
+.scroll-options-callout {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 4px;
+  border: 1px dashed var(--ink-line);
+  background: #fbf8f1;
+  color: var(--ink-muted);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
+}
+
+.scroll-options-callout:hover {
+  border-color: var(--ochre-deep);
+  color: var(--ink);
+  background: #fffdf8;
+}
+
+.scroll-options-callout.has-strokes {
+  border-style: solid;
+  border-color: var(--ochre);
+  background: #efe4d0;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.scroll-options-callout.hidden-cue {
+  display: none;
+}
+
+.scroll-callout-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(20, 19, 17, 0.07);
+  color: var(--ochre-deep);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.scroll-options-callout.has-strokes .scroll-callout-arrow {
+  background: var(--ochre);
+  color: #fffdf8;
+  animation: callout-nudge 1.6s ease-in-out infinite;
+}
+
+@keyframes callout-nudge {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(2.5px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-options-callout.has-strokes .scroll-callout-arrow {
+    animation: none;
+  }
 }
 
 .drawer-header {

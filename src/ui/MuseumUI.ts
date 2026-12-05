@@ -421,6 +421,10 @@ export class MuseumUI {
       </div>
 
       <div class="drawer-footer">
+        <button type="button" class="scroll-options-callout" id="scroll-options-callout" data-action="scroll-options">
+          <span class="scroll-callout-text" id="scroll-callout-text">Scroll down to describe your drawing &amp; choose style</span>
+          <span class="scroll-callout-arrow" aria-hidden="true">↓</span>
+        </button>
         <button class="btn btn-primary" style="padding:12px 16px;font-size:13.5px;width:100%;" data-action="commission">
           Begin Live Painting
         </button>
@@ -434,18 +438,40 @@ export class MuseumUI {
     const counter = panel.querySelector('#stroke-counter') as HTMLElement;
     const titleInput = panel.querySelector('#sketch-title-input') as HTMLInputElement;
     const optionsEl = panel.querySelector('#sketch-options-section') as HTMLElement;
+    const scrollCallout = panel.querySelector('#scroll-options-callout') as HTMLButtonElement | null;
+    const scrollCalloutText = panel.querySelector('#scroll-callout-text') as HTMLElement | null;
+
+    const syncScrollCalloutVisibility = () => {
+      if (!scrollCallout) return;
+      const remainingScroll = panel.scrollHeight - panel.clientHeight - panel.scrollTop;
+      const shouldHide = panel.scrollTop > 110 || remainingScroll < 70;
+      scrollCallout.classList.toggle('hidden-cue', shouldHide);
+    };
 
     this.activeSketchPad = new SketchPad({
       canvas,
       onChange: (all) => {
         hint.classList.toggle('hidden', all.length > 0);
         counter.textContent = `${all.length} stroke${all.length === 1 ? '' : 's'}`;
+        if (scrollCallout && scrollCalloutText) {
+          const hasStrokes = all.length > 0;
+          scrollCallout.classList.toggle('has-strokes', hasStrokes);
+          scrollCalloutText.textContent = hasStrokes
+            ? 'Done sketching? Scroll down to describe it & pick style'
+            : 'Scroll down to describe your drawing & choose style';
+        }
+        syncScrollCalloutVisibility();
       },
     });
 
+    panel.addEventListener('scroll', syncScrollCalloutVisibility, { passive: true });
+    requestAnimationFrame(syncScrollCalloutVisibility);
+
     panel.querySelector('[data-action="close"]')?.addEventListener('click', () => this.closeDrawer());
-    panel.querySelector('[data-action="scroll-options"]')?.addEventListener('click', () => {
-      optionsEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    panel.querySelectorAll('[data-action="scroll-options"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        optionsEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
     });
     panel.querySelector('[data-action="undo"]')?.addEventListener('click', () => this.activeSketchPad?.undo());
     panel.querySelector('[data-action="clear"]')?.addEventListener('click', () => {
