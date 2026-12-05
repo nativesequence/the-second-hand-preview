@@ -1,0 +1,846 @@
+:root {
+  --bone: #f4f1ea;
+  --bone-soft: rgba(244, 241, 234, 0.90);
+  --bone-veil: rgba(244, 241, 234, 0.78);
+  --ink: #141311;
+  --ink-muted: #5b554c;
+  --ink-faint: rgba(20, 19, 17, 0.14);
+  --ink-line: rgba(20, 19, 17, 0.22);
+  --ochre: #b8843b;
+  --ochre-deep: #8d6124;
+  --cobalt: #2b4d8c;
+  --olive: #4f5c10;
+  --serif: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius: 6px;
+  --shadow-soft: 0 10px 32px rgba(20, 19, 17, 0.10), 0 1px 3px rgba(20, 19, 17, 0.08);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #cfc6b8;
+  color: var(--ink);
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+#stage-container {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+#stage-container canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+#ui-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 20px 24px;
+}
+
+.overlay-slot {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.interactive {
+  pointer-events: auto;
+}
+
+/* ==========================================================================
+   TOP MUSEUM HEADER & TITLE PLATE
+   ========================================================================== */
+.top-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.museum-plate {
+  background: var(--bone-soft);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--ink-faint);
+  border-radius: var(--radius);
+  padding: 14px 18px;
+  max-width: 410px;
+  box-shadow: var(--shadow-soft);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.museum-plate.compact {
+  padding: 10px 14px;
+  max-width: 310px;
+}
+
+.museum-kicker {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.museum-kicker::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--ink-faint);
+}
+
+.museum-title {
+  font-family: var(--serif);
+  font-size: 27px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 1.05;
+  margin: 0;
+  color: var(--ink);
+}
+
+.museum-plate.compact .museum-title {
+  font-size: 20px;
+}
+
+.museum-subtitle {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 15px;
+  color: var(--ink-muted);
+  margin: 5px 0 0 0;
+  line-height: 1.32;
+}
+
+.museum-plate.compact .museum-subtitle {
+  display: none;
+}
+
+.arrival-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.top-utilities {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* ==========================================================================
+   BUTTONS & PILLS (Architectural Museum Restraint)
+   ========================================================================== */
+.btn {
+  appearance: none;
+  border: 1px solid var(--ink-line);
+  background: var(--bone-soft);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  padding: 8px 13px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.12s ease;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) {
+  background: #fbf9f4;
+  border-color: var(--ink);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--ink);
+  color: var(--bone);
+  border-color: var(--ink);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #2b2824;
+  border-color: #2b2824;
+  color: var(--bone);
+}
+
+.btn-ochre {
+  background: var(--ochre);
+  color: #fffdf8;
+  border-color: var(--ochre-deep);
+}
+
+.btn-ochre:hover:not(:disabled) {
+  background: var(--ochre-deep);
+  border-color: var(--ochre-deep);
+  color: #fffdf8;
+}
+
+.btn-active,
+.btn-active:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--bone);
+  border-color: var(--ink);
+}
+
+.btn-mono {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 6px 10px;
+}
+
+/* ==========================================================================
+   STAGE PROGRESS RIBBON & BOTTOM MUSEUM DOCK
+   ========================================================================== */
+.bottom-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.stage-ribbon {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bone-soft);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--ink-faint);
+  border-radius: 999px;
+  padding: 6px 14px;
+  box-shadow: var(--shadow-soft);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.stage-step {
+  white-space: nowrap;
+  transition: color 0.25s ease;
+}
+
+.stage-step.done {
+  color: var(--ink);
+}
+
+.stage-step.active {
+  color: var(--ochre-deep);
+  font-weight: 600;
+}
+
+.stage-sep {
+  opacity: 0.35;
+}
+
+.studio-dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: var(--bone-soft);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--ink-faint);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  box-shadow: var(--shadow-soft);
+  max-width: 100%;
+}
+
+.dock-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dock-divider {
+  width: 1px;
+  height: 22px;
+  background: var(--ink-faint);
+  margin: 0 4px;
+}
+
+.dock-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  margin-right: 4px;
+}
+
+/* ==========================================================================
+   SIDE DRAWER: SKETCHPAD ("DRAW YOUR IMAGINATION" & "ADD A MARK")
+   ========================================================================== */
+.drawer-panel {
+  position: fixed;
+  top: 20px;
+  left: 24px;
+  bottom: 20px;
+  width: 392px;
+  max-width: calc(100vw - 32px);
+  background: rgba(244, 241, 234, 0.96);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--ink-line);
+  border-radius: var(--radius);
+  box-shadow: 0 20px 56px rgba(20, 19, 17, 0.18);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  z-index: 30;
+}
+
+.drawer-panel.right-drawer {
+  left: auto;
+  right: 24px;
+  width: 386px;
+}
+
+.drawer-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--ink-faint);
+  padding-bottom: 10px;
+}
+
+.drawer-title {
+  font-family: var(--serif);
+  font-size: 24px;
+  font-weight: 500;
+  margin: 0;
+  line-height: 1.1;
+}
+
+.drawer-note {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  margin: 3px 0 0 0;
+  line-height: 1.4;
+}
+
+.sketch-canvas-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  max-height: 350px;
+  margin: 0 auto;
+  background: #fbf8f1;
+  border: 1px solid var(--ink-line);
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 6px rgba(20, 19, 17, 0.06);
+}
+
+.sketch-canvas-frame canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.sketch-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  color: rgba(20, 19, 17, 0.34);
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 17px;
+  text-align: center;
+  padding: 20px;
+  transition: opacity 0.2s ease;
+}
+
+.sketch-hint.hidden {
+  display: none;
+}
+
+.sketch-tools-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.field-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  margin-bottom: 5px;
+  display: block;
+}
+
+.text-input {
+  width: 100%;
+  border: 1px solid var(--ink-line);
+  background: #fbf9f4;
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-family: var(--serif);
+  font-size: 16px;
+  color: var(--ink);
+  outline: none;
+}
+
+.text-input:focus {
+  border-color: var(--ink);
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.preset-btn {
+  text-align: left;
+  padding: 7px 9px;
+  border: 1px solid var(--ink-faint);
+  background: #faf7f0;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.preset-btn:hover,
+.preset-btn.selected {
+  border-color: var(--ochre-deep);
+  background: #fffdf8;
+}
+
+.preset-btn-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  display: block;
+}
+
+.preset-btn-sub {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--ink-muted);
+  display: block;
+  margin-top: 2px;
+}
+
+.artist-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.artist-card {
+  padding: 8px 7px;
+  border: 1px solid var(--ink-faint);
+  background: #faf7f0;
+  border-radius: 4px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.artist-card.selected {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bone);
+}
+
+.artist-card-name {
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 600;
+  display: block;
+  line-height: 1.1;
+}
+
+.artist-card-med {
+  font-family: var(--mono);
+  font-size: 9px;
+  opacity: 0.72;
+  display: block;
+  margin-top: 3px;
+}
+
+/* ==========================================================================
+   REVEAL, CO-SIGNATURE, PROVENANCE X-RAY & TELEMETRY
+   ========================================================================== */
+.section-block {
+  border-top: 1px solid var(--ink-faint);
+  padding-top: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.exhibition-question {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 17px;
+  color: var(--ink);
+  margin: 0;
+  line-height: 1.3;
+}
+
+.cosign-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.sign-pad-box {
+  border: 1px dashed var(--ink-line);
+  border-radius: 4px;
+  background: #fbf8f1;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sign-pad-canvas {
+  width: 100%;
+  height: 76px;
+  background: #fffdf8;
+  border: 1px solid var(--ink-faint);
+  border-radius: 3px;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.xray-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.xray-slider-row input[type='range'] {
+  flex: 1;
+  accent-color: var(--ochre-deep);
+}
+
+.observation-quote {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 15.5px;
+  line-height: 1.42;
+  color: var(--ink);
+  background: rgba(184, 132, 59, 0.08);
+  border-left: 2px solid var(--ochre);
+  padding: 8px 11px;
+  margin: 0;
+}
+
+.telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.telemetry-cell {
+  background: #faf7f0;
+  border: 1px solid var(--ink-faint);
+  border-radius: 4px;
+  padding: 7px 8px;
+}
+
+.telemetry-val {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  display: block;
+}
+
+.telemetry-key {
+  font-family: var(--mono);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+.swatch-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.swatch-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid rgba(20, 19, 17, 0.25);
+  display: inline-block;
+}
+
+/* ==========================================================================
+   MODAL: ARCHIVE GALLERY WALL & MANY WORLDS COMPARISON
+   ========================================================================== */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 19, 17, 0.56);
+  backdrop-filter: blur(6px);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.modal-sheet {
+  background: var(--bone);
+  border: 1px solid var(--ink-line);
+  border-radius: var(--radius);
+  width: 960px;
+  max-width: 100%;
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: 22px 26px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.gallery-card {
+  background: #fbf9f4;
+  border: 1px solid var(--ink-faint);
+  border-radius: 4px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gallery-thumbs {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 6px;
+}
+
+.gallery-thumbs img {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  border: 1px solid var(--ink-faint);
+  background: #f2ede2;
+}
+
+.compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.compare-card {
+  background: #fbf9f4;
+  border: 1px solid var(--ink-faint);
+  border-radius: 4px;
+  padding: 12px;
+  text-align: center;
+}
+
+.compare-card img {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  border: 1px solid var(--ink-faint);
+  margin-bottom: 8px;
+}
+
+/* Toast notification */
+.studio-toast {
+  position: fixed;
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--ink);
+  color: var(--bone);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  padding: 8px 16px;
+  border-radius: 999px;
+  box-shadow: var(--shadow-soft);
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.studio-toast.visible {
+  opacity: 1;
+}
+
+/* Poster fallback tier */
+.poster-fallback {
+  position: fixed;
+  inset: 0;
+  background: var(--bone);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  z-index: 40;
+}
+
+.poster-card {
+  max-width: 720px;
+  border: 1px solid var(--ink-line);
+  padding: 32px;
+  background: #fbf9f4;
+  text-align: center;
+}
+
+/* ==========================================================================
+   MOBILE RESPONSIVE (390x844 verified!)
+   ========================================================================== */
+@media (max-width: 768px) {
+  #ui-layer {
+    padding: 12px 12px 14px;
+  }
+
+  .top-bar {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .museum-plate {
+    max-width: 100%;
+    width: 100%;
+    padding: 11px 13px;
+  }
+
+  .museum-title {
+    font-size: 21px;
+  }
+
+  .museum-subtitle {
+    font-size: 13.5px;
+  }
+
+  .top-utilities {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  .btn {
+    font-size: 11px;
+    padding: 7px 10px;
+  }
+
+  .studio-dock {
+    padding: 6px 8px;
+    gap: 5px;
+    width: 100%;
+  }
+
+  .dock-group {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .dock-label,
+  .dock-divider {
+    display: none;
+  }
+
+  .stage-ribbon {
+    font-size: 9.5px;
+    padding: 5px 10px;
+    max-width: 100%;
+  }
+
+  .drawer-panel,
+  .drawer-panel.right-drawer {
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    width: auto;
+    max-width: none;
+    max-height: 82vh;
+    padding: 14px 14px;
+  }
+
+  .sketch-canvas-frame {
+    max-height: 260px;
+  }
+}

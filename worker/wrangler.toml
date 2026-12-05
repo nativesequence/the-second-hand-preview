@@ -1,0 +1,7 @@
+name = "the-second-hand-api"
+main = "index.ts"
+compatibility_date = "2026-01-01"
+
+[vars]
+ALLOWED_ORIGIN = "*"
+# Configure secrets via `wrangler secret put GEMINI_API_KEY` and/or `OPENAI_API_KEY`
